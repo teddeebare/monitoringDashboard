@@ -998,6 +998,13 @@ class AlertEngine:
                                      "Settings, Jellyfin.")
         return events
 
+    def check_plex(self, now: float, status, refused_after: float) -> List[Event]:
+        """Plex answering but refusing the token. Down is its service probe's job."""
+        events: List[Event] = []
+        self._refused(events, now, "plex:refused", "plex", "Plex", status.refusing, status.configured,
+                      refused_after, "Get a fresh token from Plex and save it under Settings, Plex.")
+        return events
+
     def _calm(self, key: str, quiet: bool, now: float, after: float) -> bool:
         """Whether `key`'s cause has been gone for `after` seconds: alerts that
         end only then do not fire and resolve in turn when the cause flaps."""

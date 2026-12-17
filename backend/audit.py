@@ -44,6 +44,7 @@ EVENTS: Dict[str, Tuple[str, str]] = {
     "immich_changed": ("Changed Immich settings", "info"),
     "downloads_changed": ("Changed download settings", "info"),
     "jellyfin_changed": ("Changed Jellyfin settings", "info"),
+    "plex_changed": ("Changed Plex settings", "info"),
     "backrest_changed": ("Changed Backrest settings", "info"),
     "netalertx_changed": ("Changed NetAlertX settings", "info"),
     "router_changed": ("Changed router settings", "info"),

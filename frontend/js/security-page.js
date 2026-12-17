@@ -41,6 +41,7 @@ const ICONS = {
     immich_changed: 'fa-images',
     downloads_changed: 'fa-download',
     jellyfin_changed: 'fa-play',
+    plex_changed: 'fa-play',
     backrest_changed: 'fa-box-archive',
     netalertx_changed: 'fa-ethernet',
     router_changed: 'fa-route',

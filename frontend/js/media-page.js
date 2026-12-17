@@ -9,7 +9,7 @@ import { mountShell } from './shell.js';
 import { connectStream } from './stream.js';
 import { api, getJson } from './api.js';
 import { esc, ago, bytes } from './format.js';
-import { startJellyfinPanel } from './jellyfin-panel.js';
+import { startJellyfinPanel, startPlexPanel } from './jellyfin-panel.js';
 import { startDownloadsPanel } from './downloads-panel.js';
 import { startLibraryPanels } from './library-panel.js';
 import { fillImages } from './blob-images.js';
@@ -309,7 +309,7 @@ const frame = {
 };
 
 /** The "nothing is connected" line shows once every part has answered no. */
-const parts = { immich: null, jellyfin: null, downloads: null, seerr: null, tdarr: null };
+const parts = { immich: null, plex: null, jellyfin: null, downloads: null, seerr: null, tdarr: null };
 function connected(part, on) {
     parts[part] = on;
     $('media-empty').hidden = !Object.values(parts).every((v) => v === false);
@@ -322,6 +322,7 @@ async function start() {
     frame.mount();
     mountMemories();
     mountPhotoSize();
+    startPlexPanel((on) => connected('plex', on));
     startJellyfinPanel((on) => connected('jellyfin', on));
     startDownloadsPanel((on) => connected('downloads', on));
     startLibraryPanels(connected);

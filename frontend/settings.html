@@ -92,6 +92,7 @@
             <a href="#crowdsec">CrowdSec</a>
             <a href="#scrutiny">Scrutiny</a>
             <a href="#immich">Immich</a>
+            <a href="#plex">Plex</a>
             <a href="#jellyfin">Jellyfin</a>
             <a href="#downloads">Downloads</a>
             <a href="#seerr">Seerr</a>
@@ -462,6 +463,51 @@
                     <p class="settings__status" id="immich-form-status" hidden></p>
                     <div class="set__actions">
                         <button type="button" class="btn btn--quiet" id="immich-test">Test the connection</button>
+                        <button type="submit" class="btn">Save</button>
+                    </div>
+                </form>
+                </div>
+            </section>
+
+            <section class="set" aria-labelledby="plex">
+                <header class="set__head">
+                    <h2 class="set__title" id="plex">Plex</h2>
+                    <p class="set__sub">What is playing (and whether it is transcoded) every 30 seconds, and what was added, on the Media page.</p>
+                </header>
+                <div class="set__body">
+                <form class="set__form" id="plex-form" autocomplete="off">
+                    <ol class="channel__steps">
+                        <li>Get your Plex token: in Plex's web app open any film or episode, choose the three-dot menu, Get Info, then View XML. The token is the end of that page's address, after <code>X-Plex-Token=</code>.</li>
+                        <li>Enter Plex's address. If Plex is on the same machine as this dashboard, use <code>http://127.0.0.1:32400</code>. The token stays in the dashboard's database; it gives full control of your Plex server, so treat it like a password.</li>
+                    </ol>
+                    <label class="check">
+                        <input type="checkbox" id="plex-enabled">
+                        <span>Read Plex</span>
+                    </label>
+                    <div class="field">
+                        <label for="plex-url">Plex URL</label>
+                        <input type="url" id="plex-url" placeholder="http://127.0.0.1:32400">
+                    </div>
+                    <div class="field">
+                        <label for="plex-key">Plex token</label>
+                        <input type="password" id="plex-key" placeholder="Paste the token from Plex">
+                        <p class="field__hint" id="plex-key-hint" hidden>A token is saved. Leave this blank to keep it.</p>
+                    </div>
+                    <div class="field">
+                        <label for="plex-show">What is playing and what was added shows to</label>
+                        <select id="plex-show">
+                            <option value="admins">Admins only</option>
+                            <option value="everyone">Everyone signed in</option>
+                            <option value="off">No one (counts only)</option>
+                        </select>
+                    </div>
+                    <fieldset class="field set__libraries" id="plex-libraries-field" hidden>
+                        <legend>Leave out of Recently added</legend>
+                        <div class="set__checks" id="plex-libraries"></div>
+                    </fieldset>
+                    <p class="settings__status" id="plex-form-status" hidden></p>
+                    <div class="set__actions">
+                        <button type="button" class="btn btn--quiet" id="plex-test">Test the connection</button>
                         <button type="submit" class="btn">Save</button>
                     </div>
                 </form>

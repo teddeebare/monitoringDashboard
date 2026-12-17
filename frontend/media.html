@@ -74,7 +74,7 @@
     </div>
 
     <p class="media-empty" id="media-empty" hidden>Nothing is connected yet.
-        <span data-admin>Connect Immich, Jellyfin, the Arr apps, qBittorrent, Seerr or Tdarr under <a href="settings.html#immich">Settings</a>.</span></p>
+        <span data-admin>Connect Immich, Plex, Jellyfin, the Arr apps, qBittorrent, Seerr or Tdarr under <a href="settings.html#immich">Settings</a>.</span></p>
 
     <section class="app-box" aria-labelledby="im-title" id="im-block" hidden>
         <header class="app-box__head">
@@ -122,6 +122,25 @@
                 </div>
                 <ul class="media__notes" id="im-notes"></ul>
             </section>
+        </div>
+    </section>
+
+    <section class="app-box" aria-labelledby="px-title" id="px-block" hidden>
+        <header class="app-box__head">
+            <span class="app-box__icon"><i class="fa-solid fa-play"></i></span>
+            <div class="app-box__id">
+                <h2 class="app-box__title" id="px-title">Plex</h2>
+                <p class="app-box__status backup__status" id="px-status">Loading…</p>
+            </div>
+            <a class="check-block__link" id="px-open" target="_blank" rel="noopener" hidden>Open Plex</a>
+        </header>
+        <div class="app-box__part" id="px-now" hidden>
+            <h3 class="app-box__subtitle">Playing now</h3>
+            <div class="playing" id="px-playing"></div>
+        </div>
+        <div class="app-box__part" id="px-recent-block" hidden>
+            <h3 class="app-box__subtitle"><span id="px-recent-title">Recently added</span><span class="app-box__note" id="px-counts"></span></h3>
+            <div class="posters" id="px-recent"></div>
         </div>
     </section>
 
@@ -192,7 +211,7 @@
 <footer class="foot">
     <div class="foot__inner shell">
         <span>Wyrmwatch</span>
-        <span>A new photo every 30 seconds; Jellyfin every 30, downloads every minute</span>
+        <span>A new photo every 30 seconds; Plex and Jellyfin every 30, downloads every minute</span>
     </div>
 </footer>
 

@@ -12,6 +12,7 @@ watch the server hardware underneath.
 - Settings: the electricity price (it was built in).
 - Power draw from the machine's own power meter where it has one.
 - A gateway error (502, 503, 504) counts a service as down.
+- Plex: what is playing (direct or transcoded, local or remote) and what was added, on the Media page.
 
 ## Next: configurable from the browser
 
@@ -27,7 +28,7 @@ watch the server hardware underneath.
 - [ ] ZFS pool and mdadm array health, with alerts.
 - [ ] Hardware RAID controller health.
 - [ ] Server sensors through the management controller: power supplies, fans, temperatures.
-- [ ] SABnzbd and Plex panels.
+- [ ] A SABnzbd panel.
 - [ ] Reporting from a machine that should only reach `/api/report` (an internet-facing VPS).
 
 ## Smaller things

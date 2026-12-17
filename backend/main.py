@@ -35,6 +35,7 @@ import scrutiny
 import immich
 import downloads
 import jellyfin
+import plex
 import backrest
 import netalertx
 import router
@@ -1556,6 +1557,43 @@ async def jellyfin_loop():
             print(f"Error in Jellyfin loop: {e}")
         await asyncio.sleep(jellyfin.POLL_EVERY)
 
+# --- Plex (plex.py) --------------------------------------------------------------
+
+plex_status = plex.Status()
+_plex_settings_lock = asyncio.Lock()
+_plex_poll_lock = asyncio.Lock()
+
+async def poll_plex(library: bool = False):
+    """What is playing; every 10 minutes (or when asked) the counts and what was added."""
+    async with _plex_poll_lock:
+        now = time.time()
+        settings = await asyncio.to_thread(plex.read_settings, DB_PATH)
+        if not plex.ready(settings):
+            plex_status.reset()
+        else:
+            plex_status.configured = True
+            url, key = settings["url"], settings["key"]
+            readings = [(plex_status.sessions, lambda: plex.fetch_sessions(url, key))]
+            if library or plex_status.library_due(now):
+                readings.append((plex_status.library,
+                                 lambda: plex.fetch_library(url, key, settings["hidden_libraries"])))
+            for reading, fetch in readings:
+                try:
+                    reading.succeeded(await asyncio.to_thread(fetch), now)
+                except plex.ApiError as e:
+                    reading.failed(e, now)
+                except Exception as e:
+                    reading.failed(plex.ApiError(f"unexpected error: {e}"), now)
+        await handle_alert_events(alert_engine.check_plex(now, plex_status, plex.REFUSED_AFTER))
+
+async def plex_loop():
+    while True:
+        try:
+            await poll_plex()
+        except Exception as e:
+            print(f"Error in Plex loop: {e}")
+        await asyncio.sleep(plex.POLL_EVERY)
+
 # --- Downloads: the Arr apps and qBittorrent (downloads.py) ----------------------------
 
 downloads_status = downloads.Status()
@@ -1754,6 +1792,7 @@ async def startup_event():
     asyncio.create_task(immich_loop())
     asyncio.create_task(downloads_loop())
     asyncio.create_task(jellyfin_loop())
+    asyncio.create_task(plex_loop())
     asyncio.create_task(backrest_loop())
     asyncio.create_task(netalertx_loop())
     asyncio.create_task(router_loop())
@@ -1862,6 +1901,7 @@ import api_alerts  # noqa: E402
 import api_backups  # noqa: E402
 import api_nodes  # noqa: E402
 import api_media  # noqa: E402
+import api_plex  # noqa: E402
 import api_downloads  # noqa: E402
 import api_integrations  # noqa: E402
 import api_ai  # noqa: E402
@@ -1870,7 +1910,7 @@ import api_files  # noqa: E402
 import api_services  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
-              api_integrations, api_ai, api_more, api_files, api_services):
+              api_integrations, api_ai, api_more, api_files, api_services, api_plex):
     app.include_router(_area.router)
 
 # Mount frontend static files

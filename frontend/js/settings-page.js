@@ -14,7 +14,7 @@ import { startHeartbeatPanel } from './heartbeat-panel.js';
 import { startCrowdsecSettings } from './crowdsec-panel.js';
 import { startScrutinySettings } from './drives-panel.js';
 import { startImmichSettings } from './immich-settings.js';
-import { startJellyfinSettings } from './jellyfin-settings.js';
+import { startJellyfinSettings, startPlexSettings } from './jellyfin-settings.js';
 import { startDownloadsSettings } from './downloads-settings.js';
 import { startBackrestSettings } from './backrest-settings.js';
 import { startIntegrationSettings } from './integration-settings.js';
@@ -60,6 +60,7 @@ async function start() {
     startCrowdsecSettings();
     startScrutinySettings();
     startImmichSettings();
+    startPlexSettings();
     startJellyfinSettings();
     startDownloadsSettings();
     startBackrestSettings();

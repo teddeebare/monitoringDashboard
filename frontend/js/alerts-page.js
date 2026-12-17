@@ -41,7 +41,7 @@ const ICONS = {
     oom: 'fa-memory',
     immich: 'fa-images',
     downloads: 'fa-download',
-    jellyfin: 'fa-play',
+    jellyfin: 'fa-play', plex: 'fa-play',
     backup: 'fa-box-archive',
     network: 'fa-ethernet',
     router: 'fa-route',
