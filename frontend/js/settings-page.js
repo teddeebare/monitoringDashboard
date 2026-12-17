@@ -6,6 +6,8 @@ import { ensureAuthenticated } from './auth.js';
 import { mountShell } from './shell.js';
 import { connectStream } from './stream.js';
 import { isAdmin } from './role.js';
+import { startServicesSettings } from './services-settings.js';
+import { startTariffSettings } from './tariff-settings.js';
 import { startNotifySettings } from './notify-settings.js';
 import { startCheckins } from './checkins.js';
 import { startHeartbeatPanel } from './heartbeat-panel.js';
@@ -50,6 +52,8 @@ async function start() {
         return;
     }
     followScroll();
+    startServicesSettings();
+    startTariffSettings();
     startNotifySettings();
     startCheckins();
     startHeartbeatPanel();

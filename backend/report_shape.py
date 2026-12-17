@@ -47,7 +47,7 @@ _DOCKER_KIND = {"count": NUM, "active": NUM, "size": NUM, "reclaimable": NUM}
 
 SHAPE = {
     "ip": str, "os_info": str, "cpu_model": str,
-    "cpu_usage": NUM, "uptime": NUM, "temp": NUM, "cpu_power": NUM, "pending_updates": NUM,
+    "cpu_usage": NUM, "uptime": NUM, "temp": NUM, "cpu_power": NUM, "system_power": NUM, "pending_updates": NUM,
     "is_vm": bool,
     "memory": {"total": NUM, "used": NUM, "free": NUM},
     "cpu_cores": {"physical": NUM, "logical": NUM},

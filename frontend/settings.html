@@ -80,6 +80,9 @@
 
     <div class="settings-layout" data-admin>
         <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
+            <p class="settings-nav__group">Monitoring</p>
+            <a href="#services">Services</a>
+            <a href="#tariff">Power cost</a>
             <p class="settings-nav__group">Alerts</p>
             <a href="#notifications">Notifications</a>
             <a href="#schedule">Summaries</a>
@@ -113,6 +116,42 @@
         </nav>
 
         <div class="settings-content">
+            <form class="set" id="svc-form" autocomplete="off">
+                <header class="set__head" id="services">
+                    <h2 class="set__title">Services</h2>
+                    <p class="set__sub">What the dashboard checks every 30 seconds. Changes take effect when saved. Renaming a service starts its history afresh.</p>
+                </header>
+                <div class="set__body">
+                    <div id="svc-list" class="svc-list"></div>
+                    <datalist id="svc-groups"></datalist>
+                    <p class="settings__status" id="svc-status" hidden></p>
+                    <div class="cs-form-actions">
+                        <button type="button" class="btn btn--quiet" id="svc-add"><i class="fa-solid fa-plus"></i> Add service</button>
+                        <button type="submit" class="btn" id="svc-save">Save</button>
+                    </div>
+                </div>
+            </form>
+
+            <form class="set" id="tariff-form" autocomplete="off">
+                <header class="set__head" id="tariff">
+                    <h2 class="set__title">Power cost</h2>
+                    <p class="set__sub">Your electricity price per kWh, used for the running cost. With no peak months ticked there is one price all day.</p>
+                </header>
+                <div class="set__body">
+                    <div class="tariff-grid">
+                        <div class="field"><label for="tariff-price">Price per kWh</label><input type="number" id="tariff-price" min="0" max="100" step="0.0001" required></div>
+                        <div class="field"><label for="tariff-tax">Tax to add (%)</label><input type="number" id="tariff-tax" min="0" max="100" step="0.1" required></div>
+                        <div class="field"><label for="tariff-peak">Peak price per kWh</label><input type="number" id="tariff-peak" min="0" max="100" step="0.0001" required></div>
+                        <div class="field"><label for="tariff-from">Peak from (hour, 0-24)</label><input type="number" id="tariff-from" min="0" max="24" step="1" required></div>
+                        <div class="field"><label for="tariff-to">Peak until (hour, 0-24)</label><input type="number" id="tariff-to" min="0" max="24" step="1" required></div>
+                    </div>
+                    <p class="field__hint">Peak months</p>
+                    <div class="tariff-months" id="tariff-months"></div>
+                    <p class="settings__status" id="tariff-status" hidden></p>
+                    <div class="cs-form-actions"><button type="submit" class="btn">Save</button></div>
+                </div>
+            </form>
+
             <form class="set" id="notify-form" autocomplete="off">
                 <header class="set__head" id="notifications">
                     <h2 class="set__title">Notifications</h2>

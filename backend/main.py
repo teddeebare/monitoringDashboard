@@ -269,6 +269,8 @@ MAX_POWER_HISTORY = 360  # 6 hours of 1-minute intervals
 
 # Services monitoring list
 services_list: List[dict] = []
+# Where services.json and services.local.json are.
+SERVICES_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def init_db():
     """Create the SQLite history and auth tables and indexes if not exists."""
@@ -540,7 +542,7 @@ def load_services_config(backend_dir: Optional[str] = None):
     URLs (domain names, tailnet hosts) that should not be published, and it
     keeps the checkout clean so scripts/update.sh can pull."""
     global services_list
-    backend_dir = backend_dir or os.path.dirname(os.path.abspath(__file__))
+    backend_dir = backend_dir or SERVICES_DIR
     config_path = os.path.join(backend_dir, "services.local.json")
     if not os.path.exists(config_path):
         config_path = os.path.join(backend_dir, "services.json")
@@ -554,6 +556,21 @@ def load_services_config(backend_dir: Optional[str] = None):
                     s["latency"] = 0.0
         except Exception as e:
             print(f"Error reading {os.path.basename(config_path)}: {e}")
+
+async def apply_services(entries: List[dict]):
+    """Put an edited list into use now. An entry whose address did not change
+    keeps its state; the others are checked before anyone is shown them."""
+    global services_list
+    old = {(s.get("name"), s.get("url")): s for s in services_list}
+    fresh = []
+    for entry in entries:
+        known = old.get((entry["name"], entry["url"]))
+        fresh.append({**entry, "online": bool(known and known.get("online")),
+                      "latency": known.get("latency", 0.0) if known else 0.0})
+    await asyncio.gather(*[ping_service(s) for s in fresh
+                           if (s["name"], s["url"]) not in old])
+    services_list = fresh
+    await broadcast("services", get_sanitized_services())
 
 def get_sanitized_services() -> List[dict]:
     """Return services list with URLs stripped out for security."""
@@ -593,8 +610,11 @@ async def ping_service(service: dict):
         try:
             with _service_opener.open(req, timeout=2.0) as response:
                 response.read(1)
-        except urllib.error.HTTPError:
-            pass  # Any HTTP status, including 3xx and 401, means it answered.
+        except urllib.error.HTTPError as e:
+            # Any HTTP status, including 3xx and 401, means it answered. A gateway
+            # error is the web server saying the app behind it did not.
+            if e.code in (502, 503, 504) and service.get("gateway_down", True):
+                raise
         return (time.time() - start) * 1000.0
 
     try:
@@ -737,6 +757,10 @@ async def record_power_history_loop():
                         device_power += cpu_p
                     if isinstance(gpu_p, (int, float)):
                         device_power += gpu_p
+                    # A reading of the whole machine already includes both.
+                    measured = device.get("system_power")
+                    if isinstance(measured, (int, float)):
+                        device_power = measured
                     total_power += device_power
             
             load = fleet_load(active)
@@ -797,12 +821,13 @@ async def check_services_loop():
     last_prune = 0.0
     while True:
         try:
-            tasks = [ping_service(s) for s in services_list]
-            if tasks:
-                await asyncio.gather(*tasks)
+            checked = services_list
+            tasks = [ping_service(s) for s in checked]
+            # A list saved meanwhile has not been probed yet: leave it to the next round.
+            if tasks and (await asyncio.gather(*tasks)) and checked is services_list:
                 now = time.time()
                 rows = [(s["name"], now, int(s.get("online", False)), s.get("latency") or None)
-                        for s in services_list]
+                        for s in checked]
                 # Pruning scans the table, so once an hour is plenty.
                 prune = now - 30 * 86400 if now - last_prune > 3600 else None
                 if prune is not None:
@@ -1842,9 +1867,10 @@ import api_integrations  # noqa: E402
 import api_ai  # noqa: E402
 import api_more  # noqa: E402
 import api_files  # noqa: E402
+import api_services  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
-              api_integrations, api_ai, api_more, api_files):
+              api_integrations, api_ai, api_more, api_files, api_services):
     app.include_router(_area.router)
 
 # Mount frontend static files

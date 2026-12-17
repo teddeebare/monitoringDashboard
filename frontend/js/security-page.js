@@ -35,6 +35,8 @@ const ICONS = {
     backup_key_rotated: 'fa-arrows-rotate',
     backup_downloaded: 'fa-download',
     notifications_changed: 'fa-bell',
+    services_changed: 'fa-server',
+    tariff_changed: 'fa-bolt',
     crowdsec_changed: 'fa-shield-halved',
     immich_changed: 'fa-images',
     downloads_changed: 'fa-download',

@@ -559,6 +559,27 @@ def get_cpu_power():
             
     return None
 
+HWMON = "/sys/class/hwmon"
+
+def get_system_power():
+    """Whole-machine draw in watts from the board's own meter (the ACPI power
+    meter, which a server's management controller such as HPE iLO feeds from the
+    power supplies). None where there is no such meter."""
+    import glob
+    for folder in glob.glob(os.path.join(HWMON, "hwmon*")):
+        for base in (folder, os.path.join(folder, "device")):
+            try:
+                with open(os.path.join(base, "name")) as f:
+                    if f.read().strip() != "power_meter":
+                        continue
+                with open(os.path.join(base, "power1_average")) as f:
+                    watts = int(f.read().strip()) / 1_000_000
+            except (OSError, ValueError):
+                continue
+            if 0 < watts < 20000:
+                return watts
+    return None
+
 def estimate_cpu_power(cpu_model, cpu_usage):
     """Estimate CPU power draw based on CPU model and usage when no hardware sensors exist."""
     if not cpu_model:
@@ -1505,6 +1526,7 @@ def gather_metrics():
         "uptime": uptime,
         "temp": temp,
         "cpu_power": cpu_power,
+        "system_power": get_system_power(),
         "gpu": gpu,
         "vpns": vpns,
         "docker_containers": docker_containers,

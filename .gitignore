@@ -30,6 +30,7 @@ backend/.backup-tmp/
 # This server's own list of monitored services (backend/main.py prefers it to
 # services.json); keeps private domain names out of the repository
 backend/services.local.json
+backend/services.local.json.*
 
 # The folders the Files page may reach, set per server (backend/files.py)
 backend/files.local.json

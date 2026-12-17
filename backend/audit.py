@@ -38,6 +38,8 @@ EVENTS: Dict[str, Tuple[str, str]] = {
     "backup_key_rotated": ("Rotated the backup key", "info"),
     "backup_downloaded": ("Downloaded the database", "info"),
     "notifications_changed": ("Changed notification settings", "info"),
+    "services_changed": ("Changed the monitored services", "info"),
+    "tariff_changed": ("Changed the electricity price", "info"),
     "crowdsec_changed": ("Changed CrowdSec settings", "info"),
     "immich_changed": ("Changed Immich settings", "info"),
     "downloads_changed": ("Changed download settings", "info"),

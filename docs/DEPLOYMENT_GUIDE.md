@@ -735,6 +735,20 @@ Uploads and downloads cross the network as readable as the rest of the
 dashboard does: use HTTPS or a VPN away from a trusted LAN. Behind nginx, set
 `client_max_body_size` to at least `max_upload_mb`.
 
+### 5.2g The list of monitored services
+Settings, Services adds, changes, reorders and removes what is checked; it takes
+effect on saving. The list is `backend/services.local.json`, which can still be
+edited by hand (restart the service afterwards, or open and save the editor).
+The previous list is kept as `services.local.json.bak`. A reply of 502, 503 or
+504 counts as down unless the service's box is unticked.
+
+### 5.2h Power draw and cost
+Where the machine has its own power meter (`power_meter` under
+`/sys/class/hwmon`; servers feed it from their power supplies), the agent
+reports that reading for the whole machine. Otherwise it reports the CPU
+package and an Nvidia GPU only, which is well short of the draw at the wall.
+The price per kWh is set under Settings, Power cost.
+
 ### 5.3 Firewall Rules (`ufw`)
 Only port 80/443 should be exposed externally. Port 8000 remains bound to `127.0.0.1`:
 ```bash

@@ -31,12 +31,13 @@ TARIFF = {
 }
 
 
-def rate_at(t: float) -> float:
+def rate_at(t: float, tariff: Optional[dict] = None) -> float:
     """$/kWh, GST included, at local time t."""
+    tariff = tariff or TARIFF
     lt = time.localtime(t)
-    start, end = TARIFF["peak_hours"]
-    peak = lt.tm_mon in TARIFF["peak_months"] and start <= lt.tm_hour < end
-    return (TARIFF["peak"] if peak else TARIFF["off_peak"]) * (1 + TARIFF["gst"])
+    start, end = tariff["peak_hours"]
+    peak = lt.tm_mon in tariff["peak_months"] and start <= lt.tm_hour < end
+    return (tariff["peak"] if peak else tariff["off_peak"]) * (1 + tariff["gst"])
 
 
 def times(n: int) -> str:
@@ -114,7 +115,7 @@ def disks(forecasts: Dict[str, Dict[str, dict]]) -> List[str]:
             for days, host, mount, rate in filling[:4]]
 
 
-def power(conn, start: float, now: float) -> List[str]:
+def power(conn, start: float, now: float, tariff: Optional[dict] = None) -> List[str]:
     """Mean draw, and the week's energy and cost at that mean: minutes the server
     missed are filled in at the average, not counted as nothing."""
     rows = conn.execute("SELECT timestamp, power FROM power_log WHERE timestamp >= ? AND timestamp < ? "
@@ -124,7 +125,7 @@ def power(conn, start: float, now: float) -> List[str]:
     mean = sum(p for _, p in rows) / len(rows)
     hours = (now - start) / 3600
     kwh = mean * hours / 1000
-    cost = sum(p * rate_at(t) for t, p in rows) / len(rows) * hours / 1000
+    cost = sum(p * rate_at(t, tariff) for t, p in rows) / len(rows) * hours / 1000
     line = f"Averaged {mean:.0f} W: about {kwh:.1f} kWh, ${cost:.2f}."
     covered = len(rows) * POWER_EVERY / (now - start)
     if covered < 0.9:
@@ -167,6 +168,7 @@ def upkeep(devices: Dict[str, dict], now: float) -> List[str]:
 def build(db_path: str, now: float, devices: Dict[str, dict], open_now: int,
           forecasts: Dict[str, Dict[str, dict]], service_names: Iterable[str]) -> Tuple[str, str]:
     """(title, message) for the week up to now."""
+    import tariff                       # here: tariff.py takes its default from this module
     start = now - WEEK
     conn = sqlite3.connect(db_path)
     try:
@@ -175,7 +177,7 @@ def build(db_path: str, now: float, devices: Dict[str, dict], open_now: int,
             ("Services", services(conn, start, now, service_names)),
             ("Alerts", alerts(conn, start, now, open_now)),
             ("Disks filling up", disks(forecasts)),
-            ("Power", power(conn, start, now)),
+            ("Power", power(conn, start, now, tariff.stored(conn))),
             ("Waiting", upkeep(devices, now)),
         ]
     finally:

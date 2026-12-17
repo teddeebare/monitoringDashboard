@@ -117,7 +117,8 @@ const nodeCharts = (cpu, mem, net, gpu) => [
 const isOnline = (device) => (Date.now() / 1000 - device.seen_at) < OFFLINE_AFTER;
 // A VM's draw is either already in its host's reading or, for a cloud
 // instance, not on this lab's bill, so it counts as nothing everywhere.
-const nodePower = (d) => (d.is_vm ? 0 : (d.cpu_power || 0) + (d.gpu?.power || 0));
+// system_power is the machine's own meter, so it already holds CPU and GPU.
+const nodePower = (d) => (d.is_vm ? 0 : d.system_power ?? (d.cpu_power || 0) + (d.gpu?.power || 0));
 const imageUpdates = (d) => (d.docker_containers || []).filter((c) => c.update === 'available').length;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -841,7 +842,9 @@ function updateFleet() {
     // The headline is the last 24 hours' average, which holds still; what the
     // lab draws this moment moves with every report, so it goes underneath.
     const peakMonth = TARIFF.peakMonths.includes(new Date().getMonth() + 1);
-    const rate = `$${effectiveRate().toFixed(2)}/kWh ${peakMonth ? 'peak/off-peak blend' : 'off-peak'}`;
+    const flat = !TARIFF.peakMonths.length || TARIFF.peak === TARIFF.offPeak;
+    const kind = flat ? 'flat rate' : peakMonth ? 'peak/off-peak blend' : 'off-peak';
+    const rate = `$${effectiveRate().toFixed(2)}/kWh ${kind}`;
     const average = labPower?.avg_24h;
     const known = average !== null && average !== undefined;
     set('stat-cost', money(monthlyCost(known ? average : power)));
@@ -1170,6 +1173,7 @@ function renderDrawer() {
     const power = nodePower(device);
     const parts = [];
 
+    const source = device.system_power != null ? 'measured power · ' : '';
     parts.push(section('Overview', 'fa-gauge-high', `<div class="kv">
         ${kvItem('CPU', `${(device.cpu_usage ?? 0).toFixed(0)}%`, loadTone(device.cpu_usage ?? 0))}
         ${kvItem('Temp', device.temp != null ? `${device.temp.toFixed(1)}°C` : '—', tempTone(device.temp))}
@@ -1178,7 +1182,7 @@ function renderDrawer() {
         ${kvItem('Latency', device.latency != null ? `${device.latency.toFixed(0)} ms` : '—', latencyTone(device.latency))}
         ${kvItem('OS updates', device.pending_updates ?? 0, device.pending_updates ? 'warn' : '')}
     </div>`, device.is_vm ? 'VM, not in lab power'
-        : power >= MIN_WATTS ? `${money(monthlyCost(power))}/mo` : ''));
+        : power >= MIN_WATTS ? `${source}${money(monthlyCost(power))}/mo` : ''));
 
     parts.push(rebootSection(device));
 
@@ -1651,6 +1655,19 @@ async function forgetOpenNode() {
     }
 }
 
+/** The price saved on the Settings page, over the built-in one. */
+async function loadTariff() {
+    try {
+        const saved = await getJson('/api/settings/tariff');
+        Object.assign(TARIFF, {
+            peak: saved.peak, offPeak: saved.off_peak, gst: saved.gst,
+            peakHours: saved.peak_hours, peakMonths: saved.peak_months,
+        });
+    } catch (err) {
+        console.error('Electricity price request failed:', err);
+    }
+}
+
 async function start() {
     if (!await ensureAuthenticated()) return;
 
@@ -1703,6 +1720,7 @@ async function start() {
     loadDozzle();
     wireHardwareActions();
     document.getElementById('updates-check').addEventListener('click', requestUpdateCheck);
+    await loadTariff();
     // Before the first reports arrive, so a disk set to "off" never alerts.
     await loadDiskAlerts();
     document.addEventListener('change', (event) => {
