@@ -3,6 +3,7 @@
 
 import { getJson, token } from './api.js';
 import { logout } from './auth.js';
+import { copy } from './clipboard.js';
 import { mountAccount } from './account.js';
 import { mountLock } from './lock.js';
 import { mountThemeToggle } from './theme.js';
@@ -75,10 +76,8 @@ function mountAgentKey() {
         } catch {
             return flash('Unavailable');
         }
-        try {
-            await navigator.clipboard.writeText(key);
-        } catch {
-            // Clipboard denied (plain HTTP away from localhost): show it to copy by hand.
+        if (!await copy(key)) {
+            // Neither way of copying worked: show it to copy by hand.
             value.textContent = key;
             setTimeout(() => { value.textContent = LABEL; }, 15000);
             return;

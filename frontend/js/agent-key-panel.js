@@ -36,6 +36,7 @@ function render() {
     const result = $('agentkey-result');
     result.hidden = !newKey;
     if (newKey) {
+        $('agentkey-key').textContent = newKey;
         $('agentkey-linux').textContent = linuxCommand(newKey);
         $('agentkey-windows').textContent = windowsCommand(newKey);
     }
@@ -83,10 +84,12 @@ async function rotate(event) {
 
 export function startAgentKeyPanel() {
     $('agentkey-form').addEventListener('submit', rotate);
-    for (const [button, target] of [['agentkey-copy-linux', 'agentkey-linux'], ['agentkey-copy-windows', 'agentkey-windows']]) {
+    for (const [button, target, what] of [['agentkey-copy-key', 'agentkey-key', 'key'],
+        ['agentkey-copy-linux', 'agentkey-linux', 'command'], ['agentkey-copy-windows', 'agentkey-windows', 'command']]) {
         $(button).addEventListener('click', async () => {
-            toast(await copy($(target).textContent) ? 'Command copied' : 'Could not copy; select the command instead',
-                { tone: 'ok' });
+            const copied = await copy($(target).textContent);
+            toast(copied ? `Copied the ${what}` : `Could not copy; select the ${what} instead`,
+                { tone: copied ? 'ok' : 'crit' });
         });
     }
     load();

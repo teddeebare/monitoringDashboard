@@ -1471,6 +1471,11 @@
                         </div>
                     </form>
                     <div id="agentkey-result" hidden>
+                        <p class="field__hint">The new key on its own, for an installer that asks for it:</p>
+                        <pre class="backup__command" id="agentkey-key"></pre>
+                        <div class="backup__actions">
+                            <button type="button" class="link-btn link-btn--quiet" id="agentkey-copy-key">Copy the key</button>
+                        </div>
                         <p class="field__hint">On each Linux node, from its agent folder (the rest of its settings are kept):</p>
                         <pre class="backup__command" id="agentkey-linux"></pre>
                         <div class="backup__actions">
@@ -1481,7 +1486,7 @@
                         <div class="backup__actions">
                             <button type="button" class="link-btn link-btn--quiet" id="agentkey-copy-windows">Copy the command</button>
                         </div>
-                        <p class="field__hint">The key is shown only here and now;                        <p class="field__hint">The key is shown only here and now; <b>Copy the agent key</b> above copies it again any time.</p>
+                        <p class="field__hint">The key is shown only here and now; <b>Copy the agent key</b> above copies it again any time.</p>
                     </div>
                 </details>
                 </div>
