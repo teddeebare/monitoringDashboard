@@ -221,7 +221,8 @@ def test_scrutiny_drives_show_with_their_node(c, fake):
     data = c.get("/api/drives").json()
     assert data["status"]["ok"] is True and data["url"] == fake.url
     assert {d["name"]: d["node"] for d in data["drives"]} == {"sda": "apu2", "sdb": None}
-    assert c.get("/api/audit").json()[0]["event"] == "scrutiny_changed"
+    events = [e["event"] for e in c.get("/api/audit").json()]
+    assert events[:2] == ["services_changed", "scrutiny_changed"]    # it also joined the Services list
 
 
 def test_a_failing_drive_alerts_once_and_resolves(c, fake):

@@ -32,6 +32,10 @@ export async function api(path, options = {}) {
         response = await fetch(`${base}${path}`, { ...options, headers });
     }
     if (response.status === 401) throw new Unauthorized('Session rejected');
+    // Connecting an app can add it to the Services list (backend/autoservices.py).
+    if (response.ok && options.method === 'PUT' && path.startsWith('/api/settings/')) {
+        window.dispatchEvent(new Event('settings-saved'));
+    }
     return response;
 }
 

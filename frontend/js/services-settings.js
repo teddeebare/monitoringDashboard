@@ -17,7 +17,38 @@ const ICONS = [
 
 const $ = (id) => document.getElementById(id);
 let services = [];
+let saved = [];          // the list as the server last gave it
 let dirty = false;
+
+const copy = (list) => list.map((s) => ({ ...s }));
+
+/** After an integration is saved: bring in what the server added or moved,
+    without losing edits that are not saved yet. */
+async function catchUp() {
+    let now;
+    try {
+        now = (await getJson('/api/services/config')).services;
+    } catch (err) {
+        console.error('Services request failed:', err);
+        return;
+    }
+    const before = new Map(saved.map((s) => [s.name, s]));
+    const added = now.filter((s) => !before.has(s.name));
+    const moved = now.filter((s) => before.has(s.name) && before.get(s.name).url !== s.url);
+    saved = copy(now);
+    if (!added.length && !moved.length) return;
+    if (dirty) {
+        services.push(...added.filter((a) => !services.some((s) => s.name === a.name)));
+        for (const m of moved) services.filter((s) => s.name === m.name).forEach((s) => { s.url = m.url; });
+    } else {
+        services = now;
+    }
+    render();
+    const what = [added.length && `added ${added.map((s) => s.name).join(', ')}`,
+        moved.length && `new address for ${moved.map((s) => s.name).join(', ')}`].filter(Boolean).join('; ');
+    statusLine($('svc-status'), `Services list: ${what}.${dirty ? ' Your other changes are not saved yet.' : ''}`, true);
+    toast(`Services list: ${what}`, { tone: 'ok' });
+}
 
 function icons(current) {
     // Keep an icon that was typed into the file by hand.
@@ -96,6 +127,7 @@ async function save(event) {
     try {
         const data = await send('/api/services/config', 'PUT', { services });
         services = data.services;
+        saved = copy(services);
         dirty = false;
         render();
         const down = services.filter((s) => !s.online).map((s) => s.name);
@@ -120,6 +152,7 @@ export async function startServicesSettings() {
     });
     try {
         services = (await getJson('/api/services/config')).services;
+        saved = copy(services);
     } catch (err) {
         // Saving now would replace a list that was never seen.
         $('svc-add').disabled = true;
@@ -128,4 +161,5 @@ export async function startServicesSettings() {
         return;
     }
     render();
+    window.addEventListener('settings-saved', catchUp);
 }

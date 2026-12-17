@@ -13,7 +13,7 @@ os.environ["HOMELAB_GEOIP_DOWNLOAD"] = "off"
 
 
 @pytest.fixture(autouse=True)
-def fast_auth(monkeypatch):
+def fast_auth(monkeypatch, tmp_path_factory):
     """Real password hashing takes most of a second on purpose; tests that are
     not about it use a cheap work factor. Each test also starts with no
     failed sign-ins on record."""
@@ -30,6 +30,10 @@ def fast_auth(monkeypatch):
     # depend on what happens to be installed on the machine running them.
     import geo
     monkeypatch.setattr(main, "locator", geo.Locator(paths=[]))
+    # Saving an integration writes the services list: never the real one.
+    # A folder of its own: some tests count what is in tmp_path.
+    monkeypatch.setattr(main, "SERVICES_DIR", str(tmp_path_factory.mktemp("services")))
+    monkeypatch.setattr(main, "services_list", list(main.services_list))
     yield
     auth._dummy.cache_clear()
     main.login_limiter.clear()

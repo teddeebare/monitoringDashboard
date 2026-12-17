@@ -18,6 +18,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 import audit
+import autoservices
 import auth
 import lock
 import certcheck
@@ -196,6 +197,7 @@ class HardeningMiddleware:
 
 
 app.add_middleware(HardeningMiddleware)
+app.add_middleware(autoservices.AutoServices)   # a connected app joins the Services list
 
 # Failed sign-ins per client address and per username (auth.LoginLimiter).
 login_limiter = auth.LoginLimiter()
