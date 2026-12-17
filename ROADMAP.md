@@ -15,6 +15,7 @@ watch the server hardware underneath.
 - Power draw from the machine's own power meter where it has one.
 - A gateway error (502, 503, 504) counts a service as down.
 - Plex: what is playing (direct or transcoded, local or remote) and what was added, on the Media page.
+- Tdarr: queued health checks that no worker is set to run no longer count as files waiting.
 - A Dashboard page as the front page: named groups of tiles in four sizes, an edit mode, a side panel per
   tile, one saved layout for all screens. Only a blank tile so far.
 - The menu fits any window width, and Settings uses a wide screen.

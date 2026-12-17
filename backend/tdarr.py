@@ -12,6 +12,10 @@ Tdarr's own authentication is on. Read:
   {file, percentage, ETA, fps, status, workerType}}}}.
 - POST /api/v2/client/status-tables with table3: the latest failed files.
 
+A file waits in two queues of its own: to be transcoded, and to be health
+checked. Where every node has its health check workers set to 0, queued
+health checks are not work waiting: they are shown, and never alerted.
+
 Told: more files failing (a note, with how many) and files waiting with no
 worker running for half an hour, when no node is paused on purpose (an alert
 until work resumes or the queue empties).
@@ -67,6 +71,15 @@ def _file(path) -> str:
     return str(path or "").replace("\\", "/").rsplit("/", 1)[-1][:160]
 
 
+def _health_workers(node: dict) -> Optional[int]:
+    """How many health check workers the node is set to run; None if it does not say."""
+    limits = node.get("workerLimits")
+    if not isinstance(limits, dict):
+        return None
+    found = [as_int(limits.get(k)) for k in ("healthcheckcpu", "healthcheckgpu")]
+    return None if None in found else sum(found)
+
+
 def parse_nodes(nodes) -> List[dict]:
     found = []
     for node_id, node in (nodes or {}).items() if isinstance(nodes, dict) else []:
@@ -84,7 +97,7 @@ def parse_nodes(nodes) -> List[dict]:
                 "status": str(w.get("status") or "")[:60],
             })
         found.append({"name": str(node.get("nodeName") or node_id)[:60], "paused": bool(node.get("nodePaused")),
-                      "workers": workers})
+                      "workers": workers, "health_workers": _health_workers(node)})
     return sorted(found, key=lambda n: n["name"].lower())
 
 
@@ -109,11 +122,18 @@ def fetch(url: str, key: str) -> dict:
         "health_queue": _count(stats, 4), "healthy": _count(stats, 5), "health_failed": _count(stats, 6),
         "saved": round(float(size_diff) * 1e9) if isinstance(size_diff, (int, float)) else None,
         "nodes": nodes, "failed_files": [f for f in failed_files if f],
+        "health_off": health_off(nodes),
     }
 
 
+def health_off(nodes: List[dict]) -> bool:
+    """No connected node is set to run health checks."""
+    return bool(nodes) and all(n.get("health_workers") == 0 for n in nodes)
+
+
 def queued(data: dict) -> int:
-    return data["transcode_queue"] + data["health_queue"]
+    """Files some worker is expected to get to."""
+    return data["transcode_queue"] + (0 if health_off(data["nodes"]) else data["health_queue"])
 
 
 def failed(data: dict) -> int:

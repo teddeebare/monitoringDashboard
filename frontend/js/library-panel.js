@@ -138,7 +138,9 @@ async function readTdarr() {
     $('tdarr-block').hidden = !on;
     if (!on) return false;
     const d = r.data;
-    const queued = d ? d.transcode_queue + d.health_queue : 0;
+    // Health checks nothing is set to run are not work waiting.
+    const queued = d ? d.transcode_queue + (d.health_off ? 0 : d.health_queue) : 0;
+    const waiting = (count) => plural(count, d.transcode_queue ? 'file' : 'health check');
     const failed = d ? d.transcode_failed + d.health_failed : 0;
     const workers = d ? d.nodes.flatMap((node) => node.workers.map((w) => [w, node.name])) : [];
     let line = '';
@@ -146,8 +148,8 @@ async function readTdarr() {
     if (d) {
         if (!d.nodes.length) [line, tone] = ['No node is connected', queued ? 'warn' : ''];
         else if (workers.length) line = `${plural(workers.length, 'worker')} running · ${n(queued)} to go`;
-        else if (queued && d.nodes.every((x) => x.paused)) [line, tone] = [`Paused with ${n(queued)} waiting`, ''];
-        else if (queued) [line, tone] = [`${plural(queued, 'file')} waiting, nothing running`, 'warn'];
+        else if (queued && d.nodes.every((x) => x.paused)) [line, tone] = [`Paused with ${waiting(queued)} waiting`, ''];
+        else if (queued) [line, tone] = [`${waiting(queued)} waiting, nothing running`, 'warn'];
         else line = 'Nothing to do';
         if (r.idle_since && queued) line += ` (since ${ago(r.now - r.idle_since)})`;
     }
@@ -157,7 +159,10 @@ async function readTdarr() {
     if (r.url) open.href = r.url;
     const facts = [];
     if (d) {
-        facts.push(fact(`<b>${n(d.transcode_queue)}</b> to transcode`), fact(`<b>${n(d.health_queue)}</b> to health-check`),
+        facts.push(fact(`<b>${n(d.transcode_queue)}</b> to transcode`),
+            fact(d.health_off && d.health_queue
+                ? `<b>${n(d.health_queue)}</b> health checks queued, no health check workers set`
+                : `<b>${n(d.health_queue)}</b> to health-check`),
             fact(`<b>${n(d.transcoded)}</b> transcoded`, 'ok'));
         if (failed) facts.push(fact(`<b>${n(failed)}</b> failed`, 'crit'));
         if (d.saved != null) {

@@ -88,6 +88,7 @@ export function startDownloadsSettings() {
         const div = row({ kind: $('arr-add-kind').value });
         $('arr-apps').append(div);
         div.querySelector('.arr-url').focus();
+        status('Not saved yet: fill it in, then press Save.', true);
     });
     $('arr-apps').addEventListener('click', async (event) => {
         const div = event.target.closest('.arr-row');
@@ -106,7 +107,9 @@ export function startDownloadsSettings() {
             line.dataset.tone = 'ok';
             line.textContent = `Connected${r.version ? ` to ${r.version}` : ''}. `
                 + `${r.warnings ? `${r.warnings} health warning${r.warnings === 1 ? '' : 's'}` : 'Healthy'}`
-                + `${r.queue != null ? `, ${r.queue} in the queue` : ''}.`;
+                + `${r.queue != null ? `, ${r.queue} in the queue` : ''}.`
+                // A row without an id is one the server has never been given.
+                + (div.dataset.id ? '' : ' Not saved yet: press Save below.');
         } catch (err) {
             line.dataset.tone = 'crit';
             line.textContent = err.message;

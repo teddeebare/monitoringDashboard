@@ -523,7 +523,7 @@ def test_tdarr_queues_workers_and_names(c, fake):
     assert data["transcode_queue"] == 12 and data["transcode_failed"] == 2 and data["saved"] == 42_500_000_000
     assert data["nodes"] == [{"name": "norbert1", "paused": False, "workers": [
         {"type": "transcodegpu", "file": "Show.S01E01.mkv", "percent": 41.2, "eta": "0:12:00", "fps": 88,
-         "status": "Processing"}]}]
+         "status": "Processing"}], "health_workers": None}]
     assert data["failed_files"] == ["Broken.mkv", "Bad.S02E03.mkv"]
     seen = c.get("/api/tdarr", headers=viewer(c)).json()["data"]
     assert seen["transcode_queue"] == 12 and seen["nodes"][0]["workers"][0]["file"] == ""
@@ -559,3 +559,19 @@ def test_a_stopped_queue_alerts_after_half_an_hour():
     assert [k for k, _ in engine.check_tdarr(t, status)] == ["resolved"]
     # Nothing waiting is never idle.
     assert not tdarr.idle({**data, "transcode_queue": 0})
+
+
+def test_tdarr_health_checks_nothing_runs_are_not_waiting():
+    def node(cpu, gpu):
+        limits = {"healthcheckcpu": cpu, "healthcheckgpu": gpu, "transcodecpu": 0, "transcodegpu": 2}
+        return tdarr.parse_nodes({"a": {"nodeName": "a", "workers": {}, "workerLimits": limits}})
+
+    data = {"transcode_queue": 0, "health_queue": 6, "nodes": node(0, 0)}
+    assert tdarr.queued(data) == 0 and not tdarr.idle(data)     # no health check workers set
+    data["nodes"] = node(1, 0)
+    assert tdarr.queued(data) == 6 and tdarr.idle(data)         # workers set, and none running
+    data["nodes"] = tdarr.parse_nodes({"a": {"nodeName": "a", "workers": {}}})
+    assert tdarr.queued(data) == 6                              # not said: counted as before
+    data.update(transcode_queue=2, nodes=node(0, 0))
+    assert tdarr.queued(data) == 2
+
