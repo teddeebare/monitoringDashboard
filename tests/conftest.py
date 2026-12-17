@@ -8,6 +8,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 sys.path.insert(0, os.path.join(ROOT, "agent"))
+# The server fetches the map's database by itself; tests must not go online.
+os.environ["HOMELAB_GEOIP_DOWNLOAD"] = "off"
 
 
 @pytest.fixture(autouse=True)

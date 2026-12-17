@@ -103,8 +103,8 @@
         <div class="empty" id="geo-missing" hidden>
             <span class="empty__icon"><i class="fa-solid fa-earth-europe"></i></span>
             <p class="empty__title">No IP location database yet</p>
-            <p class="empty__sub">On the dashboard server, run <code>./scripts/update-geoip.sh</code> to download DB-IP's free
-                database (and add it to cron monthly), or install CrowdSec's GeoLite2 City database. The map appears within a minute.</p>
+            <p class="empty__sub">The server downloads DB-IP's free database by itself, shortly after it starts, and the map
+                appears here. If it does not, the server cannot reach <code>download.db-ip.com</code>: its log says why.</p>
         </div>
 
         <div class="geo-layout" id="geo-body" hidden>

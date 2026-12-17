@@ -1232,7 +1232,7 @@ Make the key on the CrowdSec host with `sudo cscli bouncers add homelab-dashboar
 Admin only. Addresses are located in a MaxMind-format database **on this
 server** (`backend/geo.py`): nothing is sent to an outside service. The first of
 these found is used: `$HOMELAB_GEOIP`; the newest `.mmdb` in `backend/geoip/`
-(`scripts/update-geoip.sh` downloads DB-IP's free City Lite there);
+(the server downloads DB-IP's free City Lite there itself, `backend/geoip_update.py`);
 CrowdSec's `/var/lib/crowdsec/data/GeoLite2-City.mmdb`; a GeoLite2 City or
 Country file in `/usr/share/GeoIP` or `/var/lib/GeoIP`. A replaced file is
 picked up without a restart. Private, CGNAT and loopback addresses are never placed.

@@ -6,10 +6,8 @@
 #
 #   ./scripts/update-geoip.sh
 #
-# DB-IP publishes a new file at the start of each month; run this monthly,
-# e.g. from cron on the 3rd:
-#
-#   17 4 3 * * /path/to/homelab-dashboard/scripts/update-geoip.sh --quiet
+# The server does this by itself (backend/geoip_update.py); this is for doing it
+# by hand, or from a server whose service cannot reach the internet.
 #
 # The dashboard notices the new file by itself; no restart is needed. The
 # database is CC BY 4.0 (IP geolocation by DB-IP, https://db-ip.com), which the

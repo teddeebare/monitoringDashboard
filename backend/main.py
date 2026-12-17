@@ -26,6 +26,7 @@ import crowdsec
 import dnscheck
 import forecast
 import geo
+import geoip_update
 import heartbeat
 import weekly
 import inventory
@@ -1171,6 +1172,22 @@ async def crowdsec_loop():
             print(f"Error in CrowdSec loop: {e}")
         await asyncio.sleep(crowdsec.POLL_EVERY)
 
+# --- The map's location database (geoip_update.py) -----------------------------------
+
+async def geoip_loop():
+    """Fetch the database if there is none, then look daily for a newer month's."""
+    await asyncio.sleep(geoip_update.FIRST_CHECK)
+    while True:
+        wait = geoip_update.CHECK_EVERY
+        try:
+            saved = await asyncio.to_thread(geoip_update.check, locator)
+            if saved:
+                print(f"Saved the location database {saved}", flush=True)
+        except Exception as e:
+            print(f"Could not fetch the location database: {e}", flush=True)
+            wait = geoip_update.RETRY_AFTER
+        await asyncio.sleep(wait)
+
 # --- Immich (immich.py) ---------------------------------------------------------------
 
 immich_status = immich.Status()
@@ -1828,6 +1845,7 @@ async def startup_event():
     asyncio.create_task(check_services_loop())
     asyncio.create_task(alerts_loop())
     asyncio.create_task(crowdsec_loop())
+    asyncio.create_task(geoip_loop())
     asyncio.create_task(immich_loop())
     asyncio.create_task(downloads_loop())
     asyncio.create_task(jellyfin_loop())

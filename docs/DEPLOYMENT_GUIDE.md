@@ -407,21 +407,16 @@ location database on the dashboard server. Lookups happen locally; no address
 is sent anywhere. If CrowdSec's GeoLite2 City database is installed
 (`/var/lib/crowdsec/data/GeoLite2-City.mmdb`, part of its usual Linux
 collection) and readable by the dashboard's user, it is used as it is.
-Otherwise download DB-IP's free database:
+Otherwise the server downloads DB-IP's free database from `download.db-ip.com`
+by itself, shortly after it starts, into `backend/geoip/`, and looks daily for
+the newer file DB-IP publishes each month. There is nothing to run or schedule.
 
-```bash
-./scripts/update-geoip.sh
-```
-
-and refresh it monthly from cron (DB-IP publishes at the start of each month):
-
-```bash
-17 4 3 * * /path/to/homelab-dashboard/scripts/update-geoip.sh --quiet
-```
-
-The city file is about 130 MB; `--country` fetches a small country-only file
-instead (countries are shaded, with no city dots). Set `HOMELAB_GEOIP` in the
-service's environment to use a database somewhere else.
+The city file is about a 60 MB download and 130 MB on disk. To stop the server
+downloading, set `HOMELAB_GEOIP_DOWNLOAD=off` in its service; set
+`HOMELAB_GEOIP` to use a database somewhere else. Without access to the
+internet from the service, `./scripts/update-geoip.sh` does the same by hand
+(`--country` fetches a small country-only file: countries are shaded, with no
+city dots, and the server then keeps that kind up to date).
 
 ### 5.2c Drive Health (Scrutiny)
 SMART data is collected by [Scrutiny](https://github.com/AnalogJ/scrutiny),

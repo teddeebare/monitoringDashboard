@@ -5,8 +5,8 @@ neither an attacker's nor your own, is sent to an outside service. Any of
 these works, and the first one found is used:
 
 - the path in the HOMELAB_GEOIP environment variable;
-- a file in backend/geoip/ (scripts/update-geoip.sh downloads DB-IP's free
-  "IP to City Lite" database there);
+- a file in backend/geoip/ (the server downloads DB-IP's free "IP to City
+  Lite" database there itself, see geoip_update.py);
 - the GeoLite2 City database CrowdSec keeps for its own geoip-enrich parser,
   /var/lib/crowdsec/data/GeoLite2-City.mmdb;
 - a GeoLite2 City or Country file in /usr/share/GeoIP or /var/lib/GeoIP.
