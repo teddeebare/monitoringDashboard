@@ -1,4 +1,4 @@
-/* Notifications, on the Settings page: the ntfy and Telegram channels, the
+/* Notifications, on the Settings page: the ntfy, Telegram and Pushover channels, the
    link a notification opens, and the daily summary, reminders and weekly
    report. Server: /api/settings/notifications (backend/api_alerts.py). */
 
@@ -6,7 +6,7 @@ import { api, getJson } from './api.js';
 import { toast } from './toast.js';
 import { esc } from './format.js';
 
-export const CHANNEL_NAMES = { ntfy: 'ntfy', telegram: 'Telegram' };
+export const CHANNEL_NAMES = { ntfy: 'ntfy', telegram: 'Telegram', pushover: 'Pushover' };
 
 const $ = (id) => document.getElementById(id);
 let settings = null;
@@ -30,13 +30,18 @@ function renderChannelStatus() {
 }
 
 function fillForm() {
-    const { ntfy, telegram } = settings;
+    const { ntfy, telegram, pushover } = settings;
     $('ntfy-enabled').checked = ntfy.enabled;
     $('ntfy-url').value = ntfy.url;
     $('telegram-enabled').checked = telegram.enabled;
     $('telegram-chat').value = telegram.chat_id;
     $('telegram-chats').hidden = true;
-    for (const [name, empty] of [['ntfy', 'Only if the topic needs one'], ['telegram', '123456789:AA...']]) {
+    $('pushover-enabled').checked = pushover.enabled;
+    $('pushover-user').value = '';
+    $('pushover-user').placeholder = pushover.has_user
+        ? 'A user key is saved; type a new one to replace it' : 'Your user key';
+    for (const [name, empty] of [['ntfy', 'Only if the topic needs one'], ['telegram', '123456789:AA...'],
+        ['pushover', 'The application\'s API token']]) {
         $(`${name}-token`).value = '';
         $(`${name}-token`).placeholder = settings[name].has_token
             ? 'A token is saved; type a new one to replace it' : empty;
@@ -87,6 +92,11 @@ async function save(event) {
                 chat_id: typed('telegram-chat'),
                 token: typed('telegram-token') || null,
             },
+            pushover: {
+                enabled: $('pushover-enabled').checked,
+                user: typed('pushover-user') || null,
+                token: typed('pushover-token') || null,
+            },
             click_url: typed('click-url'),
             digest_hour: hour === 'off' ? null : Number(hour),
             remind_every: choice('remind-every'),
@@ -126,7 +136,9 @@ async function sendWeekly() {
 
 async function clearToken(name) {
     try {
-        settings = await send('/api/settings/notifications', 'PUT', { [name]: { token: '' } });
+        // Pushover's two keys are only any use together, so both go.
+        const cleared = name === 'pushover' ? { token: '', user: '' } : { token: '' };
+        settings = await send('/api/settings/notifications', 'PUT', { [name]: cleared });
         fillForm();
         toast(`Saved ${CHANNEL_NAMES[name]} token removed`, { tone: 'ok' });
     } catch (err) {
@@ -138,12 +150,15 @@ async function clearToken(name) {
 async function sendTest(name) {
     const button = $(`${name}-test`);
     button.disabled = true;
-    const body = name === 'ntfy'
-        ? { channel: 'ntfy', url: typed('ntfy-url'), token: typed('ntfy-token') || null }
-        : { channel: 'telegram', chat_id: typed('telegram-chat'), token: typed('telegram-token') || null };
+    const bodies = {
+        ntfy: () => ({ channel: 'ntfy', url: typed('ntfy-url'), token: typed('ntfy-token') || null }),
+        telegram: () => ({ channel: 'telegram', chat_id: typed('telegram-chat'), token: typed('telegram-token') || null }),
+        pushover: () => ({ channel: 'pushover', user: typed('pushover-user') || null, token: typed('pushover-token') || null }),
+    };
+    const body = bodies[name]();
     try {
         const result = await send('/api/notifications/test', 'POST', body);
-        toast(result.ok ? `Test sent. Check ${name === 'ntfy' ? 'the ntfy app' : 'Telegram'}.`
+        toast(result.ok ? `Test sent. Check ${name === 'ntfy' ? 'the ntfy app' : CHANNEL_NAMES[name]}.`
             : `Test failed: ${result.error}`, { tone: result.ok ? 'ok' : 'crit' });
     } catch (err) {
         toast(`Test failed: ${err.message}`, { tone: 'crit' });

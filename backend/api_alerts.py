@@ -223,11 +223,12 @@ async def set_notification_settings(payload: dict, request: Request, current_use
     """Update the fields present. A token of null (or absent) keeps the stored one; "" clears it."""
     ntfy = payload.get("ntfy") or {}
     telegram = payload.get("telegram") or {}
+    pushover = payload.get("pushover") or {}
     if "url" in ntfy and not _is_http_url(ntfy["url"]):
         raise HTTPException(status_code=400, detail="The ntfy URL must start with http:// or https://")
     if ntfy.get("token") is not None and not isinstance(ntfy["token"], str):
         raise HTTPException(status_code=400, detail="The ntfy token must be text")
-    for channel in (ntfy, telegram):
+    for channel in (ntfy, telegram, pushover):
         if "enabled" in channel and not isinstance(channel["enabled"], bool):
             raise HTTPException(status_code=400, detail="enabled must be true or false")
     tg_token = telegram.get("token")
@@ -238,6 +239,11 @@ async def set_notification_settings(payload: dict, request: Request, current_use
                                       and (telegram["chat_id"].strip() == ""
                                            or alerting.TELEGRAM_CHAT.match(telegram["chat_id"].strip()))):
         raise HTTPException(status_code=400, detail="The chat ID should be a number such as 123456789")
+    for field, label in (("token", "application token"), ("user", "user key")):
+        value = pushover.get(field)
+        if value is not None and not (isinstance(value, str)
+                                      and (value.strip() == "" or alerting.PUSHOVER_KEY.match(value.strip()))):
+            raise HTTPException(status_code=400, detail=f"The Pushover {label} should be 30 letters and digits")
     if "click_url" in payload and not _is_http_url(payload["click_url"]):
         raise HTTPException(status_code=400, detail="The dashboard link must start with http:// or https://")
     hour = payload.get("digest_hour", "unset")
@@ -259,9 +265,9 @@ async def set_notification_settings(payload: dict, request: Request, current_use
     changed: List[str] = []
 
     def change(settings):
-        before = json.loads(json.dumps({k: settings[k] for k in ("ntfy", "telegram", *SIMPLE)}))
+        before = json.loads(json.dumps({k: settings[k] for k in (*alerting.CHANNELS, *SIMPLE)}))
         _apply(settings)
-        for channel in ("ntfy", "telegram"):
+        for channel in alerting.CHANNELS:
             changed.extend(f"{channel} {field}" for field in sorted(settings[channel])
                            if settings[channel][field] != before[channel].get(field))
         changed.extend(f for f in SIMPLE if settings[f] != before[f])
@@ -278,6 +284,11 @@ async def set_notification_settings(payload: dict, request: Request, current_use
             settings["telegram"]["chat_id"] = telegram["chat_id"].strip()
         if tg_token is not None:
             settings["telegram"]["token"] = tg_token.strip()
+        if "enabled" in pushover:
+            settings["pushover"]["enabled"] = pushover["enabled"]
+        for field in ("token", "user"):
+            if pushover.get(field) is not None:
+                settings["pushover"][field] = pushover[field].strip()
         if "click_url" in payload:
             settings["click_url"] = payload["click_url"].strip()
         if hour != "unset":
@@ -302,7 +313,7 @@ def _typed_or_saved(payload: dict, field: str, saved: str) -> str:
 
 @router.post("/api/notifications/test")
 async def send_test_notification(payload: dict, current_user: str = Depends(main.require_admin)):
-    """Send a test to one channel ("ntfy" unless "channel" says "telegram"). Values
+    """Send a test to one channel ("ntfy" unless "channel" says otherwise). Values
     typed into the form are used, unsaved; anything left blank falls back to the
     saved settings, the token included."""
     settings = await asyncio.to_thread(alerting.read_settings, main.DB_PATH)
@@ -317,6 +328,14 @@ async def send_test_notification(payload: dict, current_user: str = Depends(main
                 raise HTTPException(status_code=400, detail="Enter the bot token and pick a chat first")
             await asyncio.to_thread(alerting.telegram_send, token, chat_id, title, message, "resolved",
                                     settings["click_url"])
+        elif channel == "pushover":
+            saved = settings["pushover"]
+            token = _typed_or_saved(payload, "token", saved["token"])
+            user = _typed_or_saved(payload, "user", saved["user"])
+            if not token or not user:
+                raise HTTPException(status_code=400, detail="Enter the application token and your user key first")
+            await asyncio.to_thread(alerting.pushover_send, token, user, title, message, "resolved",
+                                    settings["click_url"])
         elif channel == "ntfy":
             url = _typed_or_saved(payload, "url", settings["ntfy"]["url"])
             if not url:
@@ -325,7 +344,7 @@ async def send_test_notification(payload: dict, current_user: str = Depends(main
             await asyncio.to_thread(alerting.ntfy_publish, url, token, title, message, "resolved",
                                     settings["click_url"])
         else:
-            raise HTTPException(status_code=400, detail='channel must be "ntfy" or "telegram"')
+            raise HTTPException(status_code=400, detail='channel must be "ntfy", "telegram" or "pushover"')
     except HTTPException:
         raise
     except Exception as e:

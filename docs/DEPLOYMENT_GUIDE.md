@@ -702,6 +702,39 @@ files through without signing in (they hold nothing private), in Authelia's
 ```
 List it above the rule that covers the rest of the domain.
 
+### 5.2f The Files page
+The page can reach nothing until `backend/files.local.json` on the dashboard
+server lists folders (git-ignored; the web interface cannot change it):
+
+```json
+{
+  "max_upload_mb": 4096,
+  "roots": [
+    {"name": "Media", "path": "/srv/media"},
+    {"name": "Drop box", "path": "/srv/dropbox", "write": true}
+  ]
+}
+```
+
+A folder is read-only unless it says `"write": true`. Everything is done as the
+dashboard service's user, so give that user (or a group it is in) the file
+permissions it needs, and nothing more. Deleting moves into `.wyrm-trash` in
+the listed folder (or at the top of the disk the file is on); nothing empties
+it by itself. Inside `.wyrm-trash`, or a NAS share's `#recycle`, deleting is
+permanent, and *Empty this bin* clears the whole folder.
+
+Tick items, then Copy or Cut, open the destination and Paste. Pasting and
+emptying run on the server and carry on if the page is closed; restarting the
+dashboard stops them (a half-copied item stays as a hidden `.wyrm-copy-*.part`).
+
+Symlinks leading out of a listed folder are not followed, and a
+folder with a disk or share mounted inside it cannot be moved or deleted.
+
+The page is for admins, and every change and download is in the audit log.
+Uploads and downloads cross the network as readable as the rest of the
+dashboard does: use HTTPS or a VPN away from a trusted LAN. Behind nginx, set
+`client_max_body_size` to at least `max_upload_mb`.
+
 ### 5.3 Firewall Rules (`ufw`)
 Only port 80/443 should be exposed externally. Port 8000 remains bound to `127.0.0.1`:
 ```bash

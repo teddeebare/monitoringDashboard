@@ -14,6 +14,7 @@ import socket
 import sqlite3
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -1669,10 +1670,19 @@ def rebooted(previous: Optional[dict], report: dict, now: float) -> Optional[dic
     return {"uptime": up, "was_up": was_up, "silent": now - last}
 
 
-# --- Notification settings and delivery: ntfy and Telegram --------------------
+# --- Notification settings and delivery: ntfy, Telegram and Pushover -----------
 
-CHANNELS = ("ntfy", "telegram")
+CHANNELS = ("ntfy", "telegram", "pushover")
 TELEGRAM_API = "https://api.telegram.org"   # tests point this at a stand-in
+PUSHOVER_API = "https://api.pushover.net/1/messages.json"   # tests point this at a stand-in
+
+# Application tokens and user (or group) keys are both 30 letters and digits.
+PUSHOVER_KEY = re.compile(r"^[A-Za-z0-9]{30}$")
+# Pushover's priorities: -1 arrives without a sound, 1 gets through quiet hours.
+PUSHOVER_PRIORITY = {"crit": 1, "warn": 0, "resolved": -1, "digest": -1, "info": 0}
+PUSHOVER_TITLE_MAX = 250
+PUSHOVER_MESSAGE_MAX = 1024
+PUSHOVER_PARTS_MAX = 4   # a weekly report can run past one message
 
 # A bot token goes into the Bot API's URL path, so nothing else is accepted.
 TELEGRAM_TOKEN = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
@@ -1682,6 +1692,7 @@ TELEGRAM_CHAT = re.compile(r"^(-?\d+|@[A-Za-z0-9_]{5,})$")
 DEFAULT_SETTINGS = {
     "ntfy": {"url": "", "token": "", "enabled": False},
     "telegram": {"token": "", "chat_id": "", "enabled": False},
+    "pushover": {"token": "", "user": "", "enabled": False},
     "click_url": "",       # opened when a notification is tapped, e.g. http://192.168.0.107:8000/alerts.html
     "digest_hour": 9,      # local hour for the daily update summary; None turns it off
     "last_digest": "",     # date the summary last went out, so a restart does not repeat it
@@ -1718,8 +1729,10 @@ def write_settings(db_path: str, settings: dict):
 
 def public_settings(settings: dict) -> dict:
     """Settings as the browser may see them: tokens never leave the server."""
-    ntfy, telegram = settings["ntfy"], settings["telegram"]
+    ntfy, telegram, pushover = settings["ntfy"], settings["telegram"], settings["pushover"]
     return {
+        "pushover": {"enabled": pushover["enabled"], "has_token": bool(pushover["token"]),
+                     "has_user": bool(pushover["user"])},
         "ntfy": {"url": ntfy["url"], "enabled": ntfy["enabled"], "has_token": bool(ntfy["token"])},
         "telegram": {"chat_id": telegram["chat_id"], "enabled": telegram["enabled"],
                      "has_token": bool(telegram["token"])},
@@ -1846,17 +1859,83 @@ def telegram_chats(token: str) -> List[dict]:
     return list(reversed(chats.values()))
 
 
+def pushover_parts(message: str) -> List[str]:
+    """A message cut into pieces Pushover accepts, at line breaks where it can.
+    Past PUSHOVER_PARTS_MAX pieces the rest is dropped and the last says so."""
+    parts: List[str] = []
+    rest = message
+    while rest and len(parts) < PUSHOVER_PARTS_MAX:
+        if len(rest) <= PUSHOVER_MESSAGE_MAX:
+            parts.append(rest)
+            rest = ""
+            break
+        cut = rest.rfind("\n", 0, PUSHOVER_MESSAGE_MAX + 1)
+        if cut <= 0:
+            cut = PUSHOVER_MESSAGE_MAX
+        parts.append(rest[:cut])
+        rest = rest[cut:].lstrip("\n")
+    if rest:
+        note = "\n(cut short)"
+        parts[-1] = parts[-1][:PUSHOVER_MESSAGE_MAX - len(note)] + note
+    return parts
+
+
+def pushover_send(token: str, user: str, title: str, message: str, tone: str, click: str = ""):
+    """Send one notification through Pushover. Errors never include the token
+    or the user key."""
+    if not PUSHOVER_KEY.match(token or ""):
+        raise ValueError("the application token should be 30 letters and digits, from pushover.net")
+    if not PUSHOVER_KEY.match(user or ""):
+        raise ValueError("the user key should be 30 letters and digits, from your Pushover dashboard")
+    parts = pushover_parts(message or title)
+    for number, part in enumerate(parts, 1):
+        suffix = f" ({number}/{len(parts)})" if len(parts) > 1 else ""
+        fields = {"token": token, "user": user, "message": part,
+                  "title": title[:PUSHOVER_TITLE_MAX - len(suffix)] + suffix,
+                  "priority": PUSHOVER_PRIORITY[tone]}
+        if click:
+            fields["url"] = click
+            fields["url_title"] = "Open the dashboard"
+        req = urllib.request.Request(
+            PUSHOVER_API, data=urllib.parse.urlencode(fields).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "HomeLab-Dashboard"},
+            method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                body = json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            try:
+                errors = "; ".join(str(x) for x in json.loads(e.read()).get("errors") or [])
+            except (ValueError, AttributeError, TypeError):
+                errors = ""
+            if e.code == 429:
+                reason = "Pushover says this application has used up its monthly messages"
+            else:
+                reason = f"Pushover refused it: {errors}" if errors else f"Pushover answered {e.code}"
+            raise RuntimeError(reason) from None
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Pushover is unreachable ({e.reason})") from None
+        if body.get("status") != 1:
+            raise RuntimeError("Pushover did not accept the message")
+
+
 def channel_ready(settings: dict, channel: str) -> bool:
     c = settings[channel]
     if not c["enabled"]:
         return False
-    return bool(c["url"]) if channel == "ntfy" else bool(c["token"] and c["chat_id"])
+    if channel == "ntfy":
+        return bool(c["url"])
+    if channel == "pushover":
+        return bool(c["token"] and c["user"])
+    return bool(c["token"] and c["chat_id"])
 
 
 def send(settings: dict, channel: str, title: str, message: str, tone: str):
     c = settings[channel]
     if channel == "ntfy":
         ntfy_publish(c["url"], c["token"], title, message, tone, settings["click_url"])
+    elif channel == "pushover":
+        pushover_send(c["token"], c["user"], title, message, tone, settings["click_url"])
     else:
         telegram_send(c["token"], c["chat_id"], title, message, tone, settings["click_url"])
 

@@ -98,6 +98,9 @@ app = FastAPI(title="Home Lab Dashboard API", docs_url=None, redoc_url=None, ope
 # scripts get no readable answer from this API.
 
 MAX_BODY = 2 * 1024 * 1024   # far above any agent report; bounds what an anonymous caller can make us buffer
+# The Files page's upload: streamed to disk, never buffered, with its own size
+# limit (files.py), and nothing is read before an admin's sign-in is checked.
+STREAMED_UPLOADS = ("/api/files/upload",)
 
 SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
@@ -130,8 +133,9 @@ class HardeningMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
+        streamed = scope["method"] == "PUT" and scope["path"] in STREAMED_UPLOADS
         length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > MAX_BODY:
+        if not streamed and length.isdigit() and int(length) > MAX_BODY:
             response = PlainTextResponse("Request body too large", status_code=413)
             return await response(scope, receive, send)
 
@@ -141,7 +145,7 @@ class HardeningMiddleware:
             # Covers chunked bodies, which carry no Content-Length.
             nonlocal received
             message = await receive()
-            if message["type"] == "http.request":
+            if not streamed and message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > MAX_BODY:
                     return {"type": "http.disconnect"}
@@ -1837,9 +1841,10 @@ import api_downloads  # noqa: E402
 import api_integrations  # noqa: E402
 import api_ai  # noqa: E402
 import api_more  # noqa: E402
+import api_files  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
-              api_integrations, api_ai, api_more):
+              api_integrations, api_ai, api_more, api_files):
     app.include_router(_area.router)
 
 # Mount frontend static files

@@ -62,6 +62,10 @@ EVENTS: Dict[str, Tuple[str, str]] = {
     "dozzle_changed": ("Changed where Dozzle is", "info"),
     "dns_check_changed": ("Changed DNS check settings", "info"),
     "cert_check_changed": ("Changed certificate check settings", "info"),
+    "file_uploaded": ("File uploaded", "info"),
+    "file_downloaded": ("File downloaded", "info"),
+    "file_changed": ("Files changed", "info"),
+    "file_deleted": ("File deleted", "info"),
 }
 
 

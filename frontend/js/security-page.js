@@ -18,6 +18,10 @@ const $ = (id) => document.getElementById(id);
 
 const ICONS = {
     login_ok: 'fa-right-to-bracket',
+    file_uploaded: 'fa-file-arrow-up',
+    file_downloaded: 'fa-file-arrow-down',
+    file_changed: 'fa-file-pen',
+    file_deleted: 'fa-trash-can',
     login_failed: 'fa-user-xmark',
     login_locked: 'fa-ban',
     register: 'fa-user-shield',

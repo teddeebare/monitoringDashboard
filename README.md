@@ -76,6 +76,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
   - **Sign-ins at [Authelia](https://www.authelia.com)** (Security page): successes, failures and bans per hour, day or 6 hours, and second factors and passkeys, from Authelia's metrics (counts only, no names or addresses). A burst of failed sign-ins alerts.
   - **A status page for family and friends**: a secret link, no sign-in, showing only the services you pick, up or down, and how each did this week. A new link ends the old one.
   - **VPN & Docker**: Live state detection for Tailscale, OpenVPN, and running Docker containers.
+- **📁 Files page** (admins only): browse, copy, move, upload, download, rename and delete, and empty recycle bins, inside the folders listed in `backend/files.local.json` on the dashboard server. Read-only unless a folder says otherwise; deleting moves to a trash folder. See the deployment guide, 5.2f.
 - **⏰ Acknowledge and remind**: acknowledge an open alert on the Alerts page; a critical one nobody has acknowledged is sent again after an hour, then 2 h, 4 h… so one you slept through is not lost.
 - **📅 Weekly report**: every Sunday evening (configurable), one message with each machine's downtime and restarts, services that missed checks, the week's alerts, disks filling up, power used and its cost, and the updates and restarts waiting.
 - **💓 Heartbeat**: the dashboard pings a healthchecks.io (or similar) URL every minute after its alert checks run, so you hear from outside your network if the dashboard itself, or its alerting, stops.
@@ -277,7 +278,7 @@ It pulls, updates Python packages, and restarts whichever of `homelab-dashboard`
 
 ## 🔔 Alerts & Notifications
 
-The dashboard server checks every node and service itself, so alerts fire with no browser open, and sends them to your phone through [ntfy](https://ntfy.sh), Telegram, or both. Set them up on the **Alerts** page; each channel has its own **Send a test** button.
+The dashboard server checks every node and service itself, so alerts fire with no browser open, and sends them to your phone through [ntfy](https://ntfy.sh), Telegram, [Pushover](https://pushover.net), or any mix of them. Set them up on the **Alerts** page; each channel has its own **Send a test** button.
 
 - **ntfy**: tick *Send alerts to ntfy*, enter your topic URL (e.g. `http://192.168.0.105:7070/homelab`) and, if the topic needs one, an access token. Subscribe to the same topic in the ntfy app.
 - **Telegram**: message [@BotFather](https://t.me/BotFather), send `/newbot` and copy the token it gives you. Paste it into *Bot token*, send your new bot any message, then click **Find my chat** and pick your chat. Tick *Send alerts to Telegram* and save. Resolutions and the daily summary arrive silently; new alerts notify.
@@ -293,6 +294,8 @@ The dashboard server checks every node and service itself, so alerts fire with n
 | Service down | Two failed probes in a row (about a minute) | It answers again |
 | Updates (daily) | Pending OS packages or container images, once a day at the chosen hour | — |
 | Check-in | A backup or scheduled job is late to report in, or reports a failure | Its next successful check-in |
+
+- **Pushover**: tick *Send alerts to Pushover* and enter your user key and an application token from pushover.net. Critical alerts are sent with high priority; resolutions and the daily summary arrive without a sound.
 
 Every alert and its resolution goes to each channel switched on, and into the history on the Alerts page. If one channel fails, the others still deliver, and **Settings → Notifications** shows which one failed and why. Channels, the daily summary, reminders and the weekly report are set up there. The settings, including the tokens, are stored on the dashboard server; tokens are never sent back to a browser.
 

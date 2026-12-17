@@ -187,7 +187,10 @@ function render() {
 
 const channelReady = (name) => {
     const c = settings[name];
-    return c.enabled && (name === 'ntfy' ? Boolean(c.url) : Boolean(c.has_token && c.chat_id));
+    if (!c.enabled) return false;
+    if (name === 'ntfy') return Boolean(c.url);
+    if (name === 'pushover') return Boolean(c.has_token && c.has_user);
+    return Boolean(c.has_token && c.chat_id);
 };
 
 function renderDelivery() {

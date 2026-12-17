@@ -31,5 +31,8 @@ backend/.backup-tmp/
 # services.json); keeps private domain names out of the repository
 backend/services.local.json
 
+# The folders the Files page may reach, set per server (backend/files.py)
+backend/files.local.json
+
 # IP geolocation databases (scripts/update-geoip.sh); large, and licensed separately
 backend/geoip/

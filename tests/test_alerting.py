@@ -1,5 +1,12 @@
 """Alert rules: when alerts fire, resolve and stay quiet, at production timings."""
 
+import io
+import json
+import urllib.error
+import urllib.parse
+
+import pytest
+
 import alerting
 from alerting import AlertEngine, OFFLINE_AFTER
 
@@ -288,3 +295,68 @@ def test_settings_from_before_telegram_keep_their_ntfy_status(tmp_path):
     assert settings["status"] == {"ntfy": {"ok": False, "at": 5, "error": "refused"}}
     assert settings["telegram"] == {"token": "", "chat_id": "", "enabled": False}
     assert alerting.channel_ready(settings, "ntfy") and not alerting.channel_ready(settings, "telegram")
+
+
+class FakePushover:
+    """Stands in for urlopen: records each form posted, answers as told."""
+
+    def __init__(self, status=200, errors=None):
+        self.calls, self.status, self.errors = [], status, errors
+
+    def __call__(self, request, timeout=None):
+        self.calls.append((request.full_url, dict(urllib.parse.parse_qsl(request.data.decode()))))
+        body = json.dumps({"status": 1 if self.status == 200 else 0, "errors": self.errors or []}).encode()
+        if self.status != 200:
+            raise urllib.error.HTTPError(request.full_url, self.status, "no", {}, io.BytesIO(body))
+        return io.BytesIO(body)
+
+
+PO_TOKEN, PO_USER = "a" * 30, "u" * 30
+
+
+def test_pushover_send_posts_priority_and_link(monkeypatch):
+    api = FakePushover()
+    monkeypatch.setattr(alerting.urllib.request, "urlopen", api)
+    alerting.pushover_send(PO_TOKEN, PO_USER, "pool degraded", "one disk & more", "crit",
+                           click="http://192.168.1.10:8000/alerts.html")
+    alerting.pushover_send(PO_TOKEN, PO_USER, "back to normal", "", "resolved")
+    (url, alert), (_, resolved) = api.calls
+    assert url == "https://api.pushover.net/1/messages.json"
+    assert alert["priority"] == "1" and alert["message"] == "one disk & more"
+    assert alert["url"] == "http://192.168.1.10:8000/alerts.html"
+    assert resolved["priority"] == "-1" and resolved["message"] == "back to normal" and "url" not in resolved
+
+
+def test_pushover_splits_a_long_report_and_stops_at_the_limit(monkeypatch):
+    api = FakePushover()
+    monkeypatch.setattr(alerting.urllib.request, "urlopen", api)
+    report = "\n".join(f"line {n} " + "x" * 90 for n in range(20))
+    alerting.pushover_send(PO_TOKEN, PO_USER, "Weekly report", report, "digest")
+    parts = [fields for _, fields in api.calls]
+    assert len(parts) > 1 and all(len(f["message"]) <= 1024 for f in parts)
+    assert "\n".join(f["message"] for f in parts) == report
+    assert parts[0]["title"] == f"Weekly report (1/{len(parts)})"
+    huge = alerting.pushover_parts("y" * 10000)
+    assert len(huge) == 4 and huge[-1].endswith("(cut short)") and all(len(p) <= 1024 for p in huge)
+
+
+def test_pushover_errors_say_why_without_the_keys(monkeypatch):
+    for status, errors, expected in [(400, ["application token is invalid"], "application token is invalid"),
+                                     (429, [], "monthly messages"), (500, [], "answered 500")]:
+        monkeypatch.setattr(alerting.urllib.request, "urlopen", FakePushover(status, errors))
+        with pytest.raises(RuntimeError) as err:
+            alerting.pushover_send(PO_TOKEN, PO_USER, "t", "m", "warn")
+        assert expected in str(err.value)
+        assert PO_TOKEN not in str(err.value) and PO_USER not in str(err.value)
+    with pytest.raises(ValueError):
+        alerting.pushover_send("short", PO_USER, "t", "m", "warn")
+
+
+def test_pushover_is_ready_only_with_both_keys(tmp_path):
+    settings = {**alerting.DEFAULT_SETTINGS, "pushover": {"token": PO_TOKEN, "user": "", "enabled": True}}
+    assert not alerting.channel_ready(settings, "pushover")
+    settings["pushover"]["user"] = PO_USER
+    assert alerting.channel_ready(settings, "pushover")
+    public = alerting.public_settings({**settings, "status": {}})["pushover"]
+    assert public == {"enabled": True, "has_token": True, "has_user": True}
+
