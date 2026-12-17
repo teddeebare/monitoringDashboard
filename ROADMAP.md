@@ -41,7 +41,8 @@ Design each one before building it. How to add a kind of tile: the top of `front
 - [ ] Hardware RAID controller health.
 - [ ] Server sensors through the management controller: power supplies, fans, temperatures.
 - [ ] A SABnzbd panel.
-- [ ] Reporting from a machine that should only reach `/api/report` (an internet-facing VPS).
+- [x] Reporting from a machine that should only reach `/api/report` (an internet-facing VPS):
+      `HOMELAB_REPORT_ONLY` (DEPLOYMENT_GUIDE section 4).
 
 ## Smaller things
 

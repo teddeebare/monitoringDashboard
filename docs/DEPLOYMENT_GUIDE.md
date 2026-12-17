@@ -160,6 +160,20 @@ dashboard.homelab.local {
 
 ## 4. Agent Installation Across Monitored Nodes
 
+### A node that may only report (a server on the internet)
+
+An agent only ever needs `POST /api/report`. To hold a machine to that, give the dashboard its address (or a
+network), for example with `sudo systemctl edit homelab-dashboard`:
+
+```ini
+[Service]
+Environment=HOMELAB_REPORT_ONLY=10.0.0.1
+```
+
+Restart the dashboard. Everything else from that address is answered 404, so a break-in there does not reach the
+sign-in page. Use the address the dashboard sees (the tunnel address, over a VPN), and not through a reverse proxy on
+the same machine. It does not stop that node sending figures under another node's name: the agent key is shared.
+
 Install an agent on **every** machine you want on the dashboard, including the
 server box itself — the server does not collect its own metrics.
 

@@ -121,6 +121,28 @@ SECURITY_HEADERS = [
 ]
 
 
+def report_only_networks(text: str) -> list:
+    """HOMELAB_REPORT_ONLY: addresses or networks ("192.0.2.7, 10.0.0.0/24")
+    that may send a node's report and nothing else, for a server on the internet
+    that should not reach the sign-in page even if someone breaks into it. A
+    mistake in it stops the server rather than leaving that machine unlimited."""
+    return [ipaddress.ip_network(part.strip()) for part in text.split(",") if part.strip()]
+
+
+REPORT_ONLY = report_only_networks(os.environ.get("HOMELAB_REPORT_ONLY", ""))
+
+
+def report_only(client) -> bool:
+    if not REPORT_ONLY or not client:
+        return False
+    try:
+        address = ipaddress.ip_address(client[0])
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return any(address in network for network in REPORT_ONLY)
+
+
 class HardeningMiddleware:
     """Security headers on every response, and a cap on request bodies.
 
@@ -134,6 +156,9 @@ class HardeningMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+
+        if report_only(scope.get("client")) and (scope["method"], scope["path"]) != ("POST", "/api/report"):
+            return await PlainTextResponse("Not Found", status_code=404)(scope, receive, send)
 
         streamed = scope["method"] == "PUT" and scope["path"] in STREAMED_UPLOADS
         length = dict(scope["headers"]).get(b"content-length", b"")
