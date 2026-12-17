@@ -4,6 +4,7 @@
 import { getJson, token } from './api.js';
 import { logout } from './auth.js';
 import { mountAccount } from './account.js';
+import { mountLock } from './lock.js';
 import { mountThemeToggle } from './theme.js';
 import { isAdmin } from './role.js';
 
@@ -11,11 +12,14 @@ export function mountShell() {
     mountAgentKey();
     mountThemeToggle();
     mountAccount();
+    mountLock();
     checkServerVersion();
     setInterval(checkServerVersion, 10 * 60 * 1000);
 
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
+
+    fitTopbar();
 
     // On a phone the tab bar scrolls sideways: bring this page's tab into view.
     const active = document.querySelector('.nav__link.is-active');
@@ -23,6 +27,28 @@ export function mountShell() {
     if (nav && nav.scrollWidth > nav.clientWidth) {
         nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
     }
+}
+
+/** Shows the menu's words only while they fit; otherwise icons and the current page's name. */
+function fitTopbar() {
+    const bar = document.querySelector('.topbar__inner');
+    const nav = bar?.querySelector('.nav');
+    if (!nav) return;
+    for (const link of nav.querySelectorAll('.nav__link')) link.title = link.textContent.trim();
+    const fit = () => {
+        bar.classList.remove('is-tight', 'is-tighter');
+        // On a phone the menu is the bar along the bottom, which scrolls.
+        if (window.matchMedia('(max-width: 560px)').matches) return;
+        const over = () => nav.scrollWidth > nav.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1;
+        if (over()) bar.classList.add('is-tight');
+        if (over()) bar.classList.add('is-tighter');
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(bar);
+    // The connection label changes width on its own.
+    watch.observe(bar.querySelector('.topbar__right'));
+    document.fonts?.ready.then(fit);
+    fit();
 }
 
 /**

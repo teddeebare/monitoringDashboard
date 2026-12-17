@@ -8,6 +8,7 @@ import { toast } from './toast.js';
 import { esc, ago } from './format.js';
 import { copy } from './clipboard.js';
 import { isAdmin } from './role.js';
+import { LOCK_CHANGED } from './lock.js';
 
 const EVERY = [[3600, '1 hour'], [21600, '6 hours'], [43200, '12 hours'], [86400, '1 day'], [604800, '1 week']];
 const GRACE = [[900, '15 minutes'], [3600, '1 hour'], [21600, '6 hours'], [86400, '1 day']];
@@ -57,10 +58,11 @@ function row(check) {
                     : `${esc(last)} · runs every ${esc(period(check.every))} · alerts when ${esc(period(check.grace))} late`}
                 </div>
                 ${check.state === 'failed' && check.last_note ? `<pre class="checkin__note">${esc(check.last_note)}</pre>` : ''}
-                ${admin ? `<div class="checkin__url">
+                ${admin && check.token ? `<div class="checkin__url">
                     <code>${esc(pingUrl(check))}</code>
                     <button type="button" class="checkin__copy" data-copy>Copy</button>
                 </div>` : ''}
+                ${admin && !check.token ? '<p class="field__hint">Unlock to see its check-in address.</p>' : ''}
             </div>
             ${admin ? `<button type="button" class="icon-btn icon-btn--danger" data-delete
                     title="Delete this check-in" aria-label="Delete ${esc(check.name)}">
@@ -179,5 +181,6 @@ export function startCheckins() {
     $('checkin-list').addEventListener('click', onClick);
     $('checkin-list').addEventListener('change', onChange);
     load();
+    window.addEventListener(LOCK_CHANGED, load);
     setInterval(load, 30000);
 }

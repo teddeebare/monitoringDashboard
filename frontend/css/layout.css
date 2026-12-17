@@ -531,6 +531,30 @@ main {
     color: var(--fg-subtle);
 }
 
+/* --- A menu too wide for the window (js/shell.js) ------------------------ */
+/* How wide it is depends on the account and the pages shown, so it is
+   measured rather than set at a fixed breakpoint. */
+.nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.nav__link { flex-shrink: 0; }
+
+.topbar__right { flex-shrink: 0; }
+
+@media (min-width: 561px) {
+    .topbar__inner.is-tight { gap: var(--s-3); }
+    .topbar__inner.is-tight .brand__name { display: none; }
+    .topbar__inner.is-tight .nav__link span { display: none; }
+    .topbar__inner.is-tight .nav__link.is-active span { display: inline; }
+    /* Still too wide: the icons alone, closer together. */
+    .topbar__inner.is-tighter .nav__link { padding-inline: 7px; }
+    .topbar__inner.is-tighter .nav__link.is-active span { display: none; }
+    .topbar__inner.is-tighter .topbar__right { gap: var(--s-1); }
+}
+
 /* --- Responsive --------------------------------------------------------- */
 @media (max-width: 900px) {
     .topbar__inner {

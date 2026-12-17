@@ -5,6 +5,7 @@ import { api, getJson } from './api.js';
 import { toast } from './toast.js';
 import { esc, ago } from './format.js';
 import { copy } from './clipboard.js';
+import { ensureUnlocked, LOCK_CHANGED } from './lock.js';
 
 const $ = (id) => document.getElementById(id);
 let backup = null;
@@ -19,7 +20,7 @@ function render() {
     line.dataset.tone = !last ? '' : last.ok ? 'ok' : 'crit';
     line.textContent = !last ? 'Not set up yet: no node has saved a backup.'
         : `${last.ok ? 'Last backup' : 'Last backup failed'} ${ago(Date.now() / 1000 - last.at)} on ${last.host}: ${last.detail}`;
-    $('backup-command').textContent = command(backup.key);
+    $('backup-command').textContent = backup.key ? command(backup.key) : 'Unlock to see the command and its key.';
 }
 
 export async function loadBackup() {
@@ -80,9 +81,14 @@ export function startBackupPanel() {
     $('backup-download-form').addEventListener('submit', download);
     $('backup-rotate').addEventListener('click', rotate);
     $('backup-copy').addEventListener('click', async () => {
+        if (!backup?.key) {
+            if (!await ensureUnlocked()) return;
+            await loadBackup();
+        }
         toast(await copy(command(backup.key)) ? 'Command copied' : 'Could not copy; select the command instead',
             { tone: 'ok' });
     });
     loadBackup();
+    window.addEventListener(LOCK_CHANGED, loadBackup);
     setInterval(render, 60000);   // keeps "6h ago" current
 }

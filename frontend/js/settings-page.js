@@ -23,6 +23,7 @@ import { startNetChecksSettings } from './netchecks-panel.js';
 import { startDozzlePanel } from './dozzle-panel.js';
 import { startAgentKeyPanel } from './agent-key-panel.js';
 import { startBackupPanel } from './backup-panel.js';
+import { startLockSettings } from './lock-settings.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,8 +34,11 @@ function followScroll() {
     const mark = () => {
         // The last section whose heading has passed a line a little below the top bar.
         const line = 120;
-        let current = targets[0];
-        for (const t of targets) if (t.getBoundingClientRect().top <= line) current = t;
+        const tops = targets.map((t) => Math.round(t.getBoundingClientRect().top));
+        const passed = tops.filter((top) => top <= line);
+        const row = passed.length ? Math.max(...passed) : tops[0];
+        const beside = targets.filter((t, i) => tops[i] === row);
+        let current = beside.find((t) => `#${t.id}` === window.location.hash) || beside[0];
         // At the very bottom the last sections can never reach the line: mark the last.
         if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = targets.at(-1);
         for (const a of links) a.classList.toggle('is-current', a.hash === `#${current.id}`);
@@ -68,6 +72,7 @@ async function start() {
     startStatusPageSettings();
     startNetChecksSettings();
     startDozzlePanel();
+    startLockSettings();
     startAgentKeyPanel();
     startBackupPanel();
 }

@@ -26,7 +26,7 @@ def test_the_manifest_is_served_as_one():
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/manifest+json")
     manifest = r.json()
-    assert manifest["display"] == "standalone" and manifest["start_url"].endswith("index.html")
+    assert manifest["display"] == "standalone" and manifest["start_url"].endswith("dashboard.html")
 
 
 def test_its_icons_exist_at_the_sizes_it_names():

@@ -17,13 +17,20 @@ export class Unauthorized extends Error {}
 
 const base = window.location.origin;
 
-/** Fetch with the bearer token attached; throws Unauthorized on a 401. */
+/** Set by lock.js: asks for the phone code; resolves true once unlocked. */
+export const lockGate = { ask: null };
+
+/** Fetch with the bearer token attached; throws Unauthorized on a 401. A change
+    refused as locked (423) asks for the phone code, then is sent again. */
 export async function api(path, options = {}) {
     const current = token.get();
     const headers = { ...(options.headers || {}) };
     if (current) headers.Authorization = `Bearer ${current}`;
 
-    const response = await fetch(`${base}${path}`, { ...options, headers });
+    let response = await fetch(`${base}${path}`, { ...options, headers });
+    if (response.status === 423 && lockGate.ask && await lockGate.ask()) {
+        response = await fetch(`${base}${path}`, { ...options, headers });
+    }
     if (response.status === 401) throw new Unauthorized('Session rejected');
     return response;
 }
@@ -46,7 +53,7 @@ export async function getJson(path) {
 /**
  * URL to open the event stream with. EventSource cannot send headers, so it
  * carries a single-use ticket that expires in seconds rather than the session
- * token, which would otherwise sit in proxy access logs for its 14 days.
+ * token, which would otherwise sit in proxy access logs for as long as it lasts.
  */
 export async function streamUrl() {
     const response = await api('/api/stream/ticket', { method: 'POST' });

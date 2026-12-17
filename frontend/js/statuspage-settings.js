@@ -7,12 +7,19 @@ import { toast } from './toast.js';
 import { esc } from './format.js';
 import { copy } from './clipboard.js';
 import { send, statusLine } from './settings-form.js';
+import { LOCK_CHANGED } from './lock.js';
 
 const $ = (id) => document.getElementById(id);
 
 function linkFor(token) {
     // status.html beside this page, wherever the dashboard is served from.
     return token ? new URL(`status.html#${token}`, location.href).href : '';
+}
+
+/** The secret link: empty, and hidden, while locked. */
+function showLink(s) {
+    $('statuspage-link').value = linkFor(s.token);
+    $('statuspage-link-field').hidden = !s.enabled || !s.token;
 }
 
 function fill(s) {
@@ -22,8 +29,7 @@ function fill(s) {
     $('statuspage-services').innerHTML = s.available.length ? s.available.map((name) => `
         <label class="check"><input type="checkbox" value="${esc(name)}"${chosen.has(name) ? ' checked' : ''}><span>${esc(name)}</span></label>`)
         .join('') : '<p class="field__hint">No services yet: add them on the Services page.</p>';
-    $('statuspage-link').value = linkFor(s.token);
-    $('statuspage-link-field').hidden = !s.enabled || !s.token;
+    showLink(s);
 }
 
 export function startStatusPageSettings() {
@@ -53,6 +59,9 @@ export function startStatusPageSettings() {
         } catch (err) {
             status(err.message);
         }
+    });
+    window.addEventListener(LOCK_CHANGED, () => {
+        getJson('/api/settings/statuspage').then(showLink).catch(() => {});   // the link only: the form may be half typed
     });
     getJson('/api/settings/statuspage').then(fill).catch((err) => console.error('Status page settings failed:', err));
 }

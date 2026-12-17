@@ -8,6 +8,7 @@ import { api, getJson, token } from './api.js';
 import { isAdmin } from './role.js';
 import { esc, bytes } from './format.js';
 import { toast } from './toast.js';
+import { ensureUnlocked } from './lock.js';
 
 const $ = (id) => document.getElementById(id);
 let roots = [];
@@ -247,6 +248,8 @@ async function upload(list) {
     for (const file of list) {
         try {
             if (file.size > maxUpload) throw new Error(`larger than the ${bytes(maxUpload)} limit`);
+            // The upload does not go through api(), so ask for the code here.
+            if (!await ensureUnlocked()) throw new Error('still locked, so not uploaded');
             status(`Uploading ${file.name}`);
             await sendFile(file, rootName, folder);
             toast(`Uploaded ${file.name}`, { tone: 'ok' });

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, Header, Query, HTTPException, Depends
 
 import audit
 import auth
+import lock
 import sessions as session_store
 
 import main
@@ -52,7 +53,7 @@ def _open_session(conn, username: str, client: tuple = ("", "")) -> dict:
     commits), clearing out expired ones while it is there."""
     now = time.time()
     token = auth.new_session_token()
-    expires_at = now + auth.SESSION_DAYS * 86400
+    expires_at = now + lock.read_settings(conn)["signin_days"] * 86400
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
     conn.execute("INSERT INTO sessions (token, username, expires_at, created_at, last_seen, ip, user_agent) "
                  "VALUES (?, ?, ?, ?, ?, ?, ?)",

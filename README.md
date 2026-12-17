@@ -40,6 +40,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
   - A **CrowdSec** panel on the Security page: active bans, new bans per hour, top scenarios, banned addresses that also tried to sign in here, and alerts when CrowdSec stops answering or bans surge. Read-only, with a bouncer key.
   - A **world map** of where bans, failed sign-ins and sign-ins come from, with places beside every address. Located with a database on the server (DB-IP or CrowdSec's GeoLite2): no address is sent anywhere.
   - A strict Content-Security-Policy: scripts only from the dashboard's own files.
+  - An optional **phone code** before anything can be changed or deleted: signing in only lets you look. It locks again after a few minutes without use, and keys and secret links are hidden until unlocked. Set up under Settings, Sign-in and lock.
   - Ingestion secured via a unique, cryptographically generated `X-Agent-Key` header.
 - **📊 30-Day SQLite History & Downsampling**: Lab-wide power consumption is logged every minute with automatic 30-day retention pruning. Features fast mathematical integer-bucketing downsampling (`6H`, `24H`, `7D`, `30D`).
 - **🖥️ Deep Hardware Instrumentation**:

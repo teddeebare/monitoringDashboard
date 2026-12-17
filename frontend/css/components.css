@@ -2464,7 +2464,7 @@ body.is-arranging * {
 /* --- Settings page ----------------------------------------------------------- */
 .settings-layout {
     display: grid;
-    grid-template-columns: 180px minmax(0, 720px);
+    grid-template-columns: 180px minmax(0, 1fr);
     gap: var(--s-10);
     align-items: start;
     padding-bottom: var(--s-12);
@@ -2503,12 +2503,26 @@ body.is-arranging * {
     box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* One column of sections on a narrow window, two or more where there is room.
+   The services, power price and notification sections take the whole width. */
 .settings-content {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-10);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
+    gap: var(--s-10) var(--s-8);
+    align-items: start;
+    max-width: 1500px;
     min-width: 0;
 }
+
+.settings-content > .set { min-width: 0; }
+.settings-content > :is(#svc-form, #tariff-form, #notify-form) { grid-column: 1 / -1; }
+/* The notification channels side by side where the section is wide. */
+#notify-form .set__body {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+    align-items: start;
+}
+#notify-form .set__body > :not(.channel) { grid-column: 1 / -1; }
 
 .set__head {
     padding-bottom: var(--s-3);
@@ -4140,7 +4154,7 @@ body.is-arranging * {
 .files.is-readonly [data-write] { display: none; }
 
 /* Settings: the services editor */
-.svc-list { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-3); }
+.svc-list { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-3); container-type: inline-size; }
 .svc-row {
     display: grid; align-items: center; gap: var(--s-2);
     grid-template-columns: 1.5em minmax(0, 1fr) minmax(0, 2fr) auto;
@@ -4158,5 +4172,43 @@ body.is-arranging * {
 .svc-row__actions { grid-column: 3 / -1; justify-self: end; white-space: nowrap; }
 .svc-row__actions .icon-btn { display: inline-flex; vertical-align: middle; }
 .svc-row__actions .icon-btn:disabled { opacity: .3; }
+/* Room for one line per service. */
+@container (min-width: 900px) {
+    .svc-row { grid-template-columns: 1.5em minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) auto auto auto; }
+    .svc-row input[data-field="url"], .svc-row input[data-field="category"],
+    .svc-row select, .svc-row .check, .svc-row__actions { grid-column: auto; }
+}
+/* A phone: each box on its own line, so names and addresses can be read. */
+@container (max-width: 480px) {
+    .svc-row { grid-template-columns: 1.5em minmax(0, 1fr) auto; }
+    .svc-row input[data-field="name"], .svc-row input[data-field="url"],
+    .svc-row input[data-field="category"], .svc-row select { grid-column: 2 / -1; justify-self: stretch; }
+    .svc-row__actions { grid-column: 3; }
+}
 .tariff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
 .tariff-months { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-2) 0 var(--s-3); }
+
+/* --- Lock (js/lock.js) ---------------------------------------------------- */
+.lock-btn.is-unset { opacity: 0.55; }
+.auth--lock { z-index: 450; }   /* over the account dialog */
+.lock-form { padding: 0; }
+.lock-form[hidden] { display: none; }
+.lock-key {
+    font-family: var(--font-mono);
+    font-size: var(--t-13);
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.auth--lock #lock-code {
+    font-family: var(--font-mono);
+    font-size: var(--t-20);
+    letter-spacing: 0.3em;
+    text-align: center;
+}
+.lock-qr {
+    width: 210px;
+    max-width: 100%;
+    align-self: center;
+    border-radius: var(--r-md);
+}
+.lock-qr[hidden] { display: none; }

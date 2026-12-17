@@ -20,6 +20,7 @@ def fast_auth(monkeypatch):
     monkeypatch.setattr(auth, "ITERATIONS", 1000)
     auth._dummy.cache_clear()
     main.login_limiter.clear()
+    main.unlock_limiter.clear()
     main.stream_tickets.clear()
     main.lockouts_logged.clear()
     main.lockout_notice.clear()

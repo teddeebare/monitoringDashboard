@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 import audit
 import auth
+import lock
 import certcheck
 import checkins
 import crowdsec
@@ -172,6 +173,8 @@ app.add_middleware(HardeningMiddleware)
 
 # Failed sign-ins per client address and per username (auth.LoginLimiter).
 login_limiter = auth.LoginLimiter()
+# Wrong phone codes (lock.py): six digits need a tight limit.
+unlock_limiter = auth.LoginLimiter(per_ip=5, per_user=10)
 
 
 def client_ip(request: Request) -> str:
@@ -362,6 +365,7 @@ def init_db():
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)")
         session_store.migrate(cursor)
+        lock.migrate(cursor)
 
         # Settings table
         cursor.execute("""
@@ -444,7 +448,17 @@ def get_current_user(request: Request, authorization: str = Header(None)) -> str
                             request.headers.get("user-agent", ""), time.time())
     except Exception as e:
         print(f"Could not note session use: {e}")
+    # Changes need the session unlocked with the phone code, once there is one
+    # (lock.py). Checked here so that every signed-in route is covered.
+    if (lock.needs_unlock(request.method, request.url.path) and lock.enrolled(DB_PATH, username)
+            and not lock.extend(DB_PATH, auth.session_key(token), time.time())):
+        raise HTTPException(status_code=423, detail="Locked. Enter your phone code to make changes.")
     return username
+
+def is_locked(username: str, authorization: Optional[str]) -> bool:
+    """For answers that carry a secret: leave it out until unlocked."""
+    return (lock.enrolled(DB_PATH, username)
+            and not lock.seconds_left(DB_PATH, auth.session_key(bearer_token(authorization)), time.time()))
 
 # Roles. An admin can do everything. A viewer sees the dashboard (nodes,
 # services, alerts, history) but changes nothing and is shown no secret: no
@@ -1908,9 +1922,12 @@ import api_ai  # noqa: E402
 import api_more  # noqa: E402
 import api_files  # noqa: E402
 import api_services  # noqa: E402
+import api_dashboard  # noqa: E402
+import api_lock  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
-              api_integrations, api_ai, api_more, api_files, api_services, api_plex):
+              api_integrations, api_ai, api_more, api_files, api_services, api_plex,
+              api_dashboard, api_lock):
     app.include_router(_area.router)
 
 # Mount frontend static files

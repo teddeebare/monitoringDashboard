@@ -28,12 +28,13 @@
 
 <header class="topbar">
     <div class="topbar__inner shell">
-        <a class="brand" href="index.html">
+        <a class="brand" href="dashboard.html">
             <span class="brand__mark"><i class="fa-solid fa-dragon"></i></span>
             <span class="brand__name">Wyrm<span>watch</span></span>
         </a>
 
         <nav class="nav" aria-label="Sections">
+            <a class="nav__link" href="dashboard.html"><i class="fa-solid fa-table-cells-large"></i><span>Dashboard</span></a>
             <a class="nav__link" href="index.html"><i class="fa-solid fa-microchip"></i><span>Devices</span></a>
             <a class="nav__link" href="services.html"><i class="fa-solid fa-circle-nodes"></i><span>Services</span></a>
             <a class="nav__link" href="files.html" data-admin><i class="fa-solid fa-folder-open"></i><span>Files</span></a>
@@ -112,6 +113,7 @@
             <a href="#certs">Certificates</a>
             <a href="#dozzle">Dozzle</a>
             <p class="settings-nav__group">This dashboard</p>
+            <a href="#lock">Sign-in and lock</a>
             <a href="#agent-key-section">Agent key</a>
             <a href="#backup">Backup</a>
         </nav>
@@ -1390,6 +1392,53 @@
                         <button type="submit" class="btn">Save</button>
                     </div>
                 </form>
+                </div>
+            </section>
+
+            <section class="set" aria-labelledby="lock">
+                <header class="set__head">
+                    <h2 class="set__title" id="lock">Sign-in and lock</h2>
+                    <p class="set__sub">Signing in lets you look. With a phone code on, changing or deleting anything asks for it.</p>
+                </header>
+                <div class="set__body">
+                <p class="backup__status" id="lock-status">Loading…</p>
+                <form class="settings__body lock-form" id="lock-password-form">
+                    <div class="field">
+                        <label for="lock-password">Current password</label>
+                        <input type="password" id="lock-password" autocomplete="current-password" required>
+                    </div>
+                    <button type="submit" class="btn" id="lock-setup">Set up phone code</button>
+                    <button type="button" class="link-btn" id="lock-off" hidden>Turn the phone code off</button>
+                </form>
+                <form class="settings__body lock-form" id="lock-confirm-form" autocomplete="off" hidden>
+                    <ol class="channel__steps">
+                        <li>In the authenticator app on your phone, add an account and scan this code.</li>
+                        <li>Enter the 6-digit code the app shows.</li>
+                    </ol>
+                    <img class="lock-qr" id="lock-qr" alt="QR code for your authenticator app" hidden>
+                    <p class="field__hint">Cannot scan? Choose to enter a setup key instead: account <b id="lock-account"></b>,
+                        type time-based, key <code class="lock-key" id="lock-secret"></code></p>
+                    <a class="link-btn link-btn--quiet" id="lock-uri">Using this on the phone itself? Open the authenticator app</a>
+                    <div class="field">
+                        <label for="lock-confirm-code">Code</label>
+                        <input type="text" id="lock-confirm-code" inputmode="numeric" autocomplete="one-time-code"
+                               maxlength="7" required data-lpignore="true" data-1p-ignore>
+                    </div>
+                    <button type="submit" class="btn">Turn it on</button>
+                </form>
+                <p class="settings__status" id="lock-form-status" hidden></p>
+                <form class="settings__body lock-form" id="lock-times-form">
+                    <div class="field">
+                        <label for="lock-idle">Lock again after this many minutes without use</label>
+                        <input type="number" id="lock-idle" min="1" max="60" required>
+                    </div>
+                    <div class="field">
+                        <label for="lock-days">Sign in again after this many days</label>
+                        <input type="number" id="lock-days" min="1" max="90" required>
+                    </div>
+                    <button type="submit" class="btn">Save</button>
+                </form>
+                <p class="field__hint">Lost the phone? On the server, run <code>backend/lock_reset.py</code> with sudo.</p>
                 </div>
             </section>
 

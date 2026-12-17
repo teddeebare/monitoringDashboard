@@ -6,6 +6,8 @@ watch the server hardware underneath.
 
 ## Done
 
+- A phone code (TOTP) to change or delete anything, locking again after a few minutes without use, and a
+  configurable sign-in length (Settings, Sign-in and lock). Lost phone: `backend/lock_reset.py` on the server.
 - Pushover as a notification channel.
 - A Files page for admins: browse, copy, move, upload, download, rename, trash, empty recycle bins.
 - Settings: edit the monitored services (no file editing, no restart).
@@ -13,6 +15,16 @@ watch the server hardware underneath.
 - Power draw from the machine's own power meter where it has one.
 - A gateway error (502, 503, 504) counts a service as down.
 - Plex: what is playing (direct or transcoded, local or remote) and what was added, on the Media page.
+- A Dashboard page as the front page: named groups of tiles in four sizes, an edit mode, a side panel per
+  tile, one saved layout for all screens. Only a blank tile so far.
+- The menu fits any window width, and Settings uses a wide screen.
+
+## Next: dashboard tiles
+
+Design each one before building it. How to add a kind of tile: the top of `frontend/js/dashboard-tiles.js`.
+
+- [ ] A device tile, like the card on the Devices page: compressed or full, details in the side panel.
+- [ ] App tiles with an up/down light, from the monitored services.
 
 ## Next: configurable from the browser
 

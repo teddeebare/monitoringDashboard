@@ -314,10 +314,14 @@ async def public_status(x_status_token: str = Header(None)):
 
 
 @router.get("/api/settings/statuspage")
-async def get_statuspage_settings(current_user: str = Depends(main.require_admin)):
+async def get_statuspage_settings(authorization: str = Header(None),
+                                  current_user: str = Depends(main.require_admin)):
     """With the link's token, so an admin can copy the link, and the services to choose from."""
     settings = await asyncio.to_thread(statuspage.read_settings, main.DB_PATH)
-    return {**statuspage.admin_view(settings), "available": [s.get("name") for s in main.services_list]}
+    view = statuspage.admin_view(settings)
+    if await asyncio.to_thread(main.is_locked, current_user, authorization):
+        view["token"] = ""
+    return {**view, "available": [s.get("name") for s in main.services_list]}
 
 
 @router.put("/api/settings/statuspage")

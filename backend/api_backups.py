@@ -11,7 +11,7 @@ import secrets
 import sqlite3
 import time
 
-from fastapi import APIRouter, Request, HTTPException, Depends
+from fastapi import APIRouter, Request, Header, HTTPException, Depends
 from fastapi.responses import FileResponse, PlainTextResponse
 from starlette.background import BackgroundTask
 
@@ -45,9 +45,10 @@ def _checkin_fields(payload: dict, partial: bool) -> dict:
     return fields
 
 @router.get("/api/checkins")
-async def get_checkins(current_user: str = Depends(main.get_current_user)):
+async def get_checkins(authorization: str = Header(None), current_user: str = Depends(main.get_current_user)):
     checks = await asyncio.to_thread(checkins.list_all, main.DB_PATH, time.time())
-    if await asyncio.to_thread(main.user_role, current_user) != "admin":
+    if (await asyncio.to_thread(main.user_role, current_user) != "admin"
+            or await asyncio.to_thread(main.is_locked, current_user, authorization)):
         for check in checks:
             check.pop("token", None)   # the token alone is enough to report in
     return checks
@@ -96,8 +97,11 @@ async def checkin_ping(token: str, request: Request, outcome: str = "ok"):
 _snapshot_lock = asyncio.Lock()
 
 @router.get("/api/backup")
-async def get_backup(current_user: str = Depends(main.require_admin)):
-    return await asyncio.to_thread(backups.status, main.DB_PATH)
+async def get_backup(authorization: str = Header(None), current_user: str = Depends(main.require_admin)):
+    status = await asyncio.to_thread(backups.status, main.DB_PATH)
+    if await asyncio.to_thread(main.is_locked, current_user, authorization):
+        status["key"] = None   # it fetches a whole copy of the database, no sign-in needed
+    return status
 
 @router.post("/api/backup/key")
 async def rotate_backup_key(request: Request, current_user: str = Depends(main.require_admin)):
