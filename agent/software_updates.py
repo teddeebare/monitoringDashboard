@@ -36,11 +36,20 @@ def revision():
     return ""
 
 
+def branch():
+    """The branch the checkout is on now ("" when detached), shown beside the version."""
+    try:
+        head = (ROOT / ".git" / "HEAD").read_text().strip()
+    except OSError:
+        return ""
+    return head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
+
+
 def capabilities(url, signed=False):
     origin = urlsplit(url)
     secure = origin.scheme == "https" or (signed and update_auth.private_http(url)) or (
         origin.scheme == "http" and origin.hostname in ("127.0.0.1", "::1"))
-    return dict(revision=revision(), platform=platform.system(), secure=secure)
+    return dict(revision=revision(), platform=platform.system(), secure=secure, branch=branch())
 
 
 def dispatch(url, job, receipt=None):
@@ -53,8 +62,9 @@ def dispatch(url, job, receipt=None):
         return
     if not _lock.acquire(blocking=False):
         return
-    # The dashboard can select a release. It cannot supply a program, URL or service.
-    command = {key: job.get(key) for key in ("action", "job", "target", "tag")}
+    # The dashboard can select a release and a branch. It cannot supply a program, URL or
+    # service; the helper checks the branch name again.
+    command = {key: job.get(key) for key in ("action", "job", "target", "tag", "branch")}
     command.update(role="agent", name=socket.gethostname(), url=url.removesuffix("/api/report"),
                    token=token, authenticated=bool(receipt))
 

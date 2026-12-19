@@ -15,6 +15,11 @@ sys.path.append(str(ROOT / "agent"))
 import update_auth  # noqa: E402
 TAG = re.compile(r"v([0-9]{1,8})\.([0-9]{1,8})\.([0-9]{1,8})")
 SHA = re.compile("[0-9a-f]{40}")
+BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+DEFAULT_BRANCH = "main"
+MAX_TAGS = 50   # newest releases examined for one that belongs to the branch
+MAX_UNTRUSTED = 10   # tags on the branch signed by someone else, passed over before giving up
+UNTRUSTED = "Release signature is missing or untrusted"
 TASK = "HomeLab Dashboard Agent"
 
 
@@ -40,25 +45,42 @@ def git(*args):
     return run("git", *args)
 
 
+def branch_name(value):
+    """A branch name safe to hand to Git, or None. Mirrors backend/update_branch.py."""
+    if (not isinstance(value, str) or not BRANCH.fullmatch(value) or ".." in value
+            or value.endswith((".", "/"))):
+        return None
+    for part in value.split("/"):
+        if not part or part.startswith(".") or part.endswith(".lock"):
+            return None
+    return value
+
+
+def current_branch():
+    try:
+        return git("symbolic-ref", "--short", "HEAD")
+    except subprocess.CalledProcessError:
+        raise Blocked("Check out a branch before updating") from None
+
+
 def clean():
-    if git("symbolic-ref", "--short", "HEAD") != "main":
-        raise Blocked("Only a main checkout can be updated")
+    current_branch()
     if git("status", "--porcelain", "--untracked-files=no"):
         raise Blocked("Local edits detected. Reconcile the checkout first.")
 
 
-def release(signers):
-    """Resolve a signed version tag against the locally configured origin."""
-    refs = git("ls-remote", "--refs", "--tags", "origin", "refs/tags/v*")
-    versions = []
-    for line in refs.splitlines():
-        oid, ref = line.split()
-        match = TAG.fullmatch(ref.removeprefix("refs/tags/"))
-        if match and SHA.fullmatch(oid):
-            versions.append((tuple(map(int, match.groups())), match[0], oid))
-    if not versions:
-        raise Blocked("No vMAJOR.MINOR.PATCH releases on origin")
-    _, tag, oid = max(versions)
+def on_branch(commit, tip):
+    """Whether this commit is in the branch's history. Unknown commits are not."""
+    try:
+        git("cat-file", "-e", commit + "^{commit}")
+        git("merge-base", "--is-ancestor", commit, tip)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+def trusted(tag, oid, signers):
+    """Whether this is an annotated tag signed by a key in the signers file."""
     git("fetch", "--no-tags", "origin", "refs/tags/" + tag)
     if git("rev-parse", "FETCH_HEAD") != oid:
         raise Blocked("Release moved during verification")
@@ -67,18 +89,79 @@ def release(signers):
         header, _, message = contents.partition("\n\n")
         if ("tag " + tag not in header.splitlines() or "type commit" not in header.splitlines()
                 or "-----BEGIN SSH SIGNATURE-----" not in message):
-            raise Blocked("Expected a signed SSH release tag")
+            return False
         git("-c", "gpg.ssh.allowedSignersFile=" + str(signers),
             "-c", "gpg.program=disabled-pgp", "-c", "gpg.x509.program=disabled-x509",
             "verify-tag", oid)
     except subprocess.CalledProcessError:
-        raise Blocked("Release signature is missing or untrusted") from None
+        return False
+    return True
+
+
+def release(signers, branch=DEFAULT_BRANCH):
+    """Resolve the newest signed version tag on a branch of the locally configured origin.
+
+    Only tags whose commit is in that branch's history count, so a release made on one
+    branch is never offered to a checkout following another, and a branch push on its own
+    publishes nothing."""
+    try:
+        git("fetch", "--no-tags", "origin", "refs/heads/" + branch)
+    except subprocess.CalledProcessError:
+        raise Blocked("Branch " + branch + " was not found on origin") from None
+    tip = git("rev-parse", "FETCH_HEAD")
+    refs = git("ls-remote", "--tags", "origin", "refs/tags/v*")
+    named, peeled = {}, {}
+    for line in refs.splitlines():
+        oid, ref = line.split()
+        name = ref.removeprefix("refs/tags/")
+        if name.endswith("^{}"):
+            peeled[name[:-3]] = oid
+        else:
+            named[name] = oid
+    versions = []
+    for name, oid in named.items():
+        match = TAG.fullmatch(name)
+        # A lightweight tag has no peeled entry and carries no signature.
+        if match and SHA.fullmatch(oid) and SHA.fullmatch(peeled.get(name, "")):
+            versions.append((tuple(map(int, match.groups())), match[0], oid))
+    if not versions:
+        raise Blocked("No vMAJOR.MINOR.PATCH releases on origin")
+    tried = 0
+    for _, tag, oid in sorted(versions, reverse=True)[:MAX_TAGS]:
+        if not on_branch(peeled[tag], tip):
+            continue
+        # A newer tag signed by someone else (an upstream release, say) is passed over.
+        tried += 1
+        if trusted(tag, oid, signers):
+            break
+        if tried >= MAX_UNTRUSTED:
+            raise Blocked(UNTRUSTED)
+    else:
+        raise Blocked(UNTRUSTED if tried else "No signed release on branch " + branch + " yet")
     target = git("rev-parse", oid + "^{commit}")
+    if target != peeled[tag]:
+        raise Blocked("Release moved during verification")
     try:
         git("merge-base", "--is-ancestor", "HEAD", target)
     except subprocess.CalledProcessError:
-        raise Blocked("Release is behind this checkout or has diverged") from None
+        raise Blocked("The latest release on " + branch + " is behind this checkout or has diverged. "
+                      "Switch this host by hand.") from None
     return tag, target
+
+
+def switch(branch, target):
+    """Move to a local branch of this name at the release, never discarding a commit."""
+    ref = "refs/heads/" + branch
+    try:
+        git("rev-parse", "--verify", "--quiet", ref)
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        try:
+            git("merge-base", "--is-ancestor", ref, target)
+        except subprocess.CalledProcessError:
+            raise Blocked("A local branch named " + branch + " has other commits. Reconcile it first.") from None
+    git("checkout", "--quiet", "--no-overwrite-ignore", "-B", branch, target, "--")
 
 
 def restart(role):
@@ -158,13 +241,18 @@ class Worker:
 
     def execute(self, command):
         job = command["job"]
+        # An older dashboard names no branch, which means main.
+        branch = branch_name(command.get("branch") or DEFAULT_BRANCH)
+        if not branch:
+            raise Blocked("Not a usable branch name")
         clean()
         before = git("rev-parse", "HEAD")
+        before_branch = current_branch()
         if not self.signers.is_file():
             raise Blocked("Release signer missing. Check the configured path or upgrade the agent once.")
-        tag, target = release(self.signers)
+        tag, target = release(self.signers, branch)
         if command["action"] == "check":
-            return dict(job=job, state="done", tag=tag, candidate=target,
+            return dict(job=job, state="done", tag=tag, candidate=target, branch=branch,
                         detail=tag + (" installed" if target == before else " available"))
         if (command["action"] != "install" or tag != command["tag"]
                 or target != command["target"] or target == before):
@@ -183,7 +271,10 @@ class Worker:
         if git("rev-parse", "HEAD") != before:
             raise Blocked("Checkout changed during verification")
         try:
-            git("merge", "--ff-only", "--no-overwrite-ignore", target)
+            if branch == before_branch:
+                git("merge", "--ff-only", "--no-overwrite-ignore", target)
+            else:
+                switch(branch, target)
             restart(self.role)
             if not self.healthy(job, target, "restarting"):
                 raise Blocked("Service health check failed")
@@ -192,7 +283,13 @@ class Worker:
                 raise Blocked("Could not apply release. Check the local checkout.") from None
             try:
                 clean()
-                git("reset", "--keep", before)
+                if current_branch() != before_branch:
+                    # The branch left behind still points at the previous version.
+                    git("checkout", "--quiet", before_branch, "--")
+                else:
+                    git("reset", "--keep", before)
+                if git("rev-parse", "HEAD") != before:
+                    raise Blocked("Previous version not restored")
                 restart(self.role)
                 restored = self.healthy(job, before, "recovering")
             except Exception:

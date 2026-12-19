@@ -57,6 +57,20 @@
     <p id="feedback" role="status">Loading devices...</p>
     <div id="management" hidden>
         <section>
+            <div class="update-head">
+                <h2>Update branch</h2>
+                <label class="branch-pick field">
+                    <span class="visually-hidden">Branch to update from</span>
+                    <select id="branch"></select>
+                </label>
+                <button class="btn btn--quiet" id="branch-refresh" type="button" title="Ask the repository for its branches again">
+                    <i class="fa-solid fa-rotate"></i> Refresh list
+                </button>
+            </div>
+            <p>Updates come from signed releases on this branch. <code>main</code> is the stable line; choose another to follow work in progress. Only a branch the repository has can be chosen, and nothing installs unless its release tag is signed by a trusted key.</p>
+            <p id="branch-note" role="status"></p>
+        </section>
+        <section>
             <h2>Dashboard server</h2>
             <p id="running"></p>
             <div id="server"></div>

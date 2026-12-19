@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 import main
 import lan_auth
+import update_branch
 
 router = APIRouter(prefix="/api/updater")
 ACTIVE = ("queued", "checking", "verifying", "restarting", "recovering")
@@ -72,7 +73,8 @@ def target(name, db):
     d = main.devices.get(name, {})
     if name == SERVER:
         role = "both" if d else "server"
-        info = {"revision": main.RUNNING_COMMIT, "platform": platform.system(), "secure": True}
+        info = {"revision": main.RUNNING_COMMIT, "platform": platform.system(), "secure": True,
+                "branch": update_branch.checkout_branch(main.REPO_ROOT)}
     else:
         role = "agent"
         info = d.get("software_update") or {}
@@ -92,6 +94,7 @@ def target(name, db):
     fresh = bool(row and row["checked"] > time.time() - 3600)
     return dict(name=name, role=role, authenticated=bool(info.get("authenticated")),
                 revision=revision, platform=info.get("platform") or d.get("os_info"),
+                checkout=info.get("branch") or "",
                 online=name == SERVER or time.time() - d.get("last_seen", 0) < main.OFFLINE_THRESHOLD,
                 reason=reason, fresh=fresh, checked=row and row["checked"],
                 available=fresh and row["candidate"] != revision,
@@ -106,7 +109,54 @@ def overview(user: str = Depends(main.require_admin)):
         jobs = [dict(r) for r in db.execute("""SELECT * FROM jobs WHERE
             state IN ('queued','checking','verifying','restarting','recovering')
             OR id IN (SELECT id FROM jobs ORDER BY id DESC LIMIT 40) ORDER BY id DESC""")]
-    return {"targets": targets, "jobs": jobs, "server": main.RUNNING_COMMIT}
+    return {"targets": targets, "jobs": jobs, "server": main.RUNNING_COMMIT,
+            "branch": update_branch.read(main.DB_PATH)}
+
+
+@router.get("/branches")
+async def branches(refresh: bool = False, user: str = Depends(main.require_admin)):
+    """The branch the updater follows and those origin has, as the dashboard's own checkout sees them."""
+    names, error = await asyncio.to_thread(update_branch.remote_branches, main.REPO_ROOT, refresh)
+    return {"branch": await asyncio.to_thread(update_branch.read, main.DB_PATH),
+            "branches": names, "error": error}
+
+
+class Branch(BaseModel):
+    branch: str = Field(max_length=100)
+
+
+@router.put("/branch")
+async def choose_branch(body: Branch, request: Request, user: str = Depends(main.require_admin)):
+    """Follow another branch. Releases found for the old one are forgotten, so every
+    machine is checked again against the new one."""
+    if not update_branch.valid(body.branch):
+        raise HTTPException(400, "That is not a usable branch name")
+    names, error = await asyncio.to_thread(update_branch.remote_branches, main.REPO_ROOT, True)
+    if error:
+        raise HTTPException(502, error + ". The branch list is needed to check the name.")
+    if body.branch not in names:
+        raise HTTPException(400, f"Origin has no branch called {body.branch}")
+    previous = await asyncio.to_thread(update_branch.read, main.DB_PATH)
+    if body.branch == previous:
+        return {"branch": previous}
+
+    def apply():
+        with store() as db:
+            if db.execute("""SELECT 1 FROM jobs WHERE action='install'
+                             AND state IN ('verifying','restarting','recovering')""").fetchone():
+                return False
+            # A check still running reports the old branch and is turned away when it ends.
+            db.execute("""UPDATE jobs SET state='cancelled', detail='The update branch changed'
+                          WHERE state='queued'""")
+            db.execute("DELETE FROM releases")
+        update_branch.write(main.DB_PATH, body.branch)
+        return True
+
+    if not await asyncio.to_thread(apply):
+        raise HTTPException(409, "Wait for the installation in progress to finish")
+    await main.audit_event(request, "update_branch_changed", username=user, actor=user,
+                           detail=f"{previous} to {body.branch}")
+    return {"branch": body.branch}
 
 
 def active_job(db, name):
@@ -236,7 +286,8 @@ def take(name, receipt=None):
         db.execute("UPDATE jobs SET state=?,changed=? WHERE id=?", (state, time.time(), job["id"]))
         stored = "mac:" + digest(token) if receipt else digest(token)
         db.execute("INSERT INTO receipts VALUES(?,?)", (job["id"], stored))
-        command = dict(job=job["id"], action=job["action"], tag=job["tag"], target=job["target"], role=w["role"])
+        command = dict(job=job["id"], action=job["action"], tag=job["tag"], target=job["target"], role=w["role"],
+                       branch=update_branch.read(main.DB_PATH))
         if not receipt:
             command["token"] = token
         return command
@@ -250,6 +301,7 @@ class Progress(BaseModel):
     detail: str = Field(default="", max_length=200)
     tag: str | None = Field(default=None, pattern=TAG)
     candidate: str | None = Field(default=None, pattern=SHA)
+    branch: str | None = Field(default=None, max_length=100)
 
 
 @router.post("/progress")
@@ -272,6 +324,11 @@ def progress(body: Progress, request: Request, raw: bytes = Depends(lan_auth.raw
         if job["action"] == "check":
             if body.state not in ("failed", "done"):
                 raise HTTPException(400, "Unexpected job state")
+            # A helper that names no branch is an older one, which always follows main.
+            if body.state == "done" and (body.branch or update_branch.DEFAULT) != update_branch.read(main.DB_PATH):
+                body.state = "failed"
+                body.detail = ("The update branch changed during the check" if body.branch else
+                               "This machine's updater only follows main. Update it by hand once")
             db.execute("DELETE FROM releases WHERE name=?", (body.name,))
             if body.state == "done":
                 if not body.tag or not body.candidate:

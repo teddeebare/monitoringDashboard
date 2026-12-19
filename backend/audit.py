@@ -45,6 +45,7 @@ EVENTS: Dict[str, Tuple[str, str]] = {
     "notifications_changed": ("Changed notification settings", "info"),
     "services_changed": ("Changed the monitored services", "info"),
     "tariff_changed": ("Changed the electricity price", "info"),
+    "update_branch_changed": ("Changed the branch software updates come from", "info"),
     "dashboard_changed": ("Changed the dashboard layout", "info"),
     "crowdsec_changed": ("Changed CrowdSec settings", "info"),
     "immich_changed": ("Changed Immich settings", "info"),

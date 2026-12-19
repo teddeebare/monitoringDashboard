@@ -192,7 +192,9 @@ def repo(tmp_path, monkeypatch):
     git("config", "user.email", "test@example.invalid")
     git("config", "gpg.format", "ssh")
     git("config", "user.signingkey", key.as_posix())
-    git("remote", "add", "origin", ".")
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    git("remote", "add", "origin", origin.as_posix())
     (root / "scripts").mkdir()
     shutil.copyfile(allowed, root / "scripts/release_signers")
     git("add", "scripts/release_signers")
@@ -202,6 +204,8 @@ def repo(tmp_path, monkeypatch):
     git("commit", "--allow-empty", "-m", "release")
     git("tag", "-s", "v1.0.0", "-m", "signed release")
     tip = git("rev-parse", "HEAD")
+    # Origin's main is at the release, this checkout's main is still at the base.
+    git("push", "-q", "origin", "release", "release:main", "v1.0.0")
     git("switch", "main")
     return allowed, base, tip
 
@@ -238,6 +242,7 @@ def test_unsigned_and_dirty(repo):
     with pytest.raises(worker.Blocked):
         worker.release(allowed)
     worker.git("tag", "v2.0.0", tip)
+    worker.git("push", "-q", "origin", "v2.0.0")
     with pytest.raises(worker.Blocked):
         worker.release(allowed)
     (worker.ROOT / "edits").write_text("local")
@@ -327,3 +332,145 @@ def test_report_to_signed_install(client, repo, monkeypatch):
     assert client.get(URL).json()["jobs"][0]["state"] == "done"
     assert worker.git("rev-parse", "HEAD") == tip
     assert restarts == ["agent"]
+
+
+# --- Choosing the branch to follow -----------------------------------------------------
+
+import update_branch  # noqa: E402
+
+GOOD = ["main", "dev", "glen/additions", "feature/new-tiles", "release-1.2", "v2", "a"]
+BAD = ["", "-rf", "--upload-pack=x", "a..b", "a b", "a;b", "a/", "a.", "/a", ".hidden", "a/.b", "a.lock",
+       "a/b.lock", "a//b", "x" * 101, "a@{1}", "a~1", "a:b", "a\nb", None, 7]
+
+
+@pytest.mark.parametrize("name", GOOD)
+def test_branch_names_accepted(name):
+    assert update_branch.valid(name) and worker.branch_name(name) == name
+
+
+@pytest.mark.parametrize("name", BAD)
+def test_branch_names_refused(name):
+    assert not update_branch.valid(name) and worker.branch_name(name) is None
+
+
+def test_release_belongs_to_its_branch(repo):
+    allowed, base, tip = repo
+    assert worker.release(allowed, "main") == ("v1.0.0", tip)
+    # A branch that never had the release is offered nothing, however new the tag.
+    worker.git("push", "-q", "origin", base + ":refs/heads/older")
+    with pytest.raises(worker.Blocked, match="No signed release on branch older"):
+        worker.release(allowed, "older")
+    with pytest.raises(worker.Blocked, match="not found"):
+        worker.release(allowed, "missing")
+
+
+@pytest.mark.parametrize("healthy", [True, False])
+def test_install_switches_branch(repo, monkeypatch, healthy):
+    allowed, base, tip = repo
+    worker.git("branch", "-D", "release")
+    w = worker.Worker(dict(name="one", role="agent", token="test",
+                           url="https://example.invalid", signers=allowed))
+    monkeypatch.setattr(w, "poll", lambda **kwargs: {"accepted": True})
+    monkeypatch.setattr(w, "healthy", lambda job, rev, state: healthy or rev == base)
+    monkeypatch.setattr(worker, "check_permission", lambda role: None)
+    monkeypatch.setattr(worker, "restart", lambda role: None)
+    result = w.execute(dict(job=1, action="check", branch="release"))
+    assert result["candidate"] == tip and result["branch"] == "release"
+    cmd = dict(job=2, action="install", tag=result["tag"], target=tip, branch="release")
+    if healthy:
+        w.execute(cmd)
+        assert worker.current_branch() == "release" and worker.git("rev-parse", "HEAD") == tip
+    else:
+        with pytest.raises(worker.Blocked, match="Previous version restored"):
+            w.execute(cmd)
+        assert worker.current_branch() == "main" and worker.git("rev-parse", "HEAD") == base
+
+
+def test_install_will_not_discard_local_commits(repo, monkeypatch):
+    allowed, base, tip = repo
+    worker.git("switch", "-c", "release-local", "main")
+    worker.git("commit", "--allow-empty", "-m", "local only")
+    worker.git("branch", "-f", "release", "HEAD")
+    worker.git("switch", "main")
+    with pytest.raises(worker.Blocked, match="other commits"):
+        worker.switch("release", tip)
+    assert worker.git("rev-parse", "release") != tip
+
+
+def test_unusable_branch_in_command(repo):
+    allowed, *_ = repo
+    w = worker.Worker(dict(name="one", role="agent", token="t", url="https://example.invalid", signers=allowed))
+    with pytest.raises(worker.Blocked, match="usable branch"):
+        w.execute(dict(job=1, action="check", branch="--upload-pack=x"))
+
+
+def pick(client, branch, names=("main", "dev"), error=None):
+    update_branch.remote_branches = lambda root, fresh=False: (list(names), error)
+    return client.put(URL + "/branch", json={"branch": branch})
+
+
+@pytest.fixture(autouse=True)
+def restore_listing():
+    original = update_branch.remote_branches
+    yield
+    update_branch.remote_branches = original
+
+
+def test_choosing_a_branch(client):
+    assert client.get(URL).json()["branch"] == "main"
+    assert pick(client, "dev").json() == {"branch": "dev"}
+    assert client.get(URL).json()["branch"] == "dev"
+    # Every agent is told which branch to look at.
+    command = report(client, "one")
+    assert command is None or command["branch"] == "dev"
+    queue(client, {"one": ""}, "check").raise_for_status()
+    assert report(client, "one")["branch"] == "dev"
+    assert any(row["event"] == "update_branch_changed" for row in client.get("/api/audit").json())
+
+
+def test_branch_refused(client, monkeypatch):
+    assert pick(client, "--upload-pack=x").status_code == 400
+    assert pick(client, "nowhere").status_code == 400
+    assert pick(client, "dev", error="Origin did not answer").status_code == 502
+    monkeypatch.setattr(main, "user_role", lambda _: "viewer")
+    assert pick(client, "dev").status_code == 403
+    assert client.get(URL + "/branches").status_code == 403
+
+
+def test_branch_change_forgets_releases_and_waits_for_installs(client):
+    report(client, "one")
+    queue(client, {"one": ""}, "check").raise_for_status()
+    finish(client, "one", report(client, "one")).raise_for_status()
+    assert next(t for t in client.get(URL).json()["targets"] if t["name"] == "one")["candidate"] == NEW
+    assert pick(client, "dev").status_code == 200
+    assert next(t for t in client.get(URL).json()["targets"] if t["name"] == "one")["candidate"] is None
+    with api_updater.store() as db:
+        db.execute("""INSERT INTO jobs(name,action,actor,created,changed,state,target)
+                      VALUES('one','install','x',1,1e12,'restarting','')""")
+    assert pick(client, "main").status_code == 409
+
+
+def test_check_for_another_branch_is_not_trusted(client):
+    pick(client, "dev")
+    report(client, "one")
+    queue(client, {"one": ""}, "check").raise_for_status()
+    command = report(client, "one")
+    # The branch was changed back while the check ran, or an older helper that only knows main.
+    stale = finish(client, "one", command)
+    assert stale.status_code == 200
+    job = client.get(URL).json()["jobs"][0]
+    assert job["state"] == "failed" and "main" in job["detail"]
+    row = next(t for t in client.get(URL).json()["targets"] if t["name"] == "one")
+    assert row["candidate"] is None
+
+
+def test_newer_tag_signed_by_someone_else_is_passed_over(repo, tmp_path):
+    allowed, base, tip = repo
+    other = tmp_path / "other"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(other)], check=True)
+    worker.git("-c", "user.signingkey=" + other.as_posix(), "tag", "-s", "v9.0.0", "-m", "not ours", tip)
+    worker.git("push", "-q", "origin", "v9.0.0")
+    assert worker.release(allowed, "main") == ("v1.0.0", tip)
+    allowed.write_text("")
+    with pytest.raises(worker.Blocked, match="untrusted"):
+        worker.release(allowed, "main")

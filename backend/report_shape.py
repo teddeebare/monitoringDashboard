@@ -73,7 +73,7 @@ SHAPE = {
     "oom_kills": [{"name": required(str), "at": required(NUM)}],
     "docker_disk": {"images": _DOCKER_KIND, "containers": _DOCKER_KIND, "volumes": _DOCKER_KIND,
                     "build_cache": _DOCKER_KIND, "root": str, "at": NUM},
-    "software_update": {"revision": str, "platform": str, "secure": bool},
+    "software_update": {"revision": str, "platform": str, "secure": bool, "branch": str},
     "update_check": {"done": ANY, "running": bool},
     # reboot_required: main.clean_reboot_required (it also moves `since` onto our clock).
     "reboot_required": ANY,

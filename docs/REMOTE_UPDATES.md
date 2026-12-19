@@ -7,7 +7,7 @@ Choose **Update all agents** and confirm once. The queue uses the exact versions
 ## One-time setup
 
 1. Upgrade the dashboard first. Then manually upgrade older agents once and restart them. Keep the existing agent key. Use the dashboard's HTTPS address or a private HTTP address such as `http://192.168.0.107:8000/api/report` or `http://100.74.164.111:8000/api/report`. No domain or certificate is needed on a private network.
-2. Ensure the agent can read its Git origin without prompts, update a clean `main` checkout and restart its service. Use Python 3.10+ and Git with SSH signature verification support. HTTPS Git origins work without an SSH login to the dashboard.
+2. Ensure the agent can read its Git origin without prompts, update a clean checkout (of a branch, not a detached commit) and restart its service. Use Python 3.10+ and Git with SSH signature verification support. HTTPS Git origins work without an SSH login to the dashboard.
 3. Select **Check** for the device. The next report carries the request back to the agent. Allow both `POST /api/report` and `POST /api/updater/progress` through the reverse proxy. After reviewing the release, select **Update**.
 
 The installed copy of `scripts/release_signers` contains the public key for this project's signed releases. An existing `HOMELAB_UPDATE_SIGNERS` override, service account's `~/.config/wyrmwatch/allowed_signers`, or system signer file takes precedence in that order. The system path is `/etc/wyrmwatch/allowed_signers` on Linux or `%ProgramData%/Wyrmwatch/allowed_signers` on Windows. Forks publishing their own releases should supply their own public key before enabling updates. Keep private signing keys off deployment hosts.
@@ -34,15 +34,31 @@ Windows agents use the existing **HomeLab Dashboard Agent** scheduled task. The 
 
 ## Publishing and recovery
 
-Publish an annotated SSH-signed release tag on an approved main commit. For example, on the publishing machine with the correct key and reviewed checkout
+Publish an annotated SSH-signed release tag on an approved commit of the branch it is for. For example, on the publishing machine with the correct key and reviewed checkout
 
 ```sh
 git -c gpg.format=ssh -c user.signingkey="$HOME/.ssh/release" tag -s v1.0.0 -m "Dashboard release 1.0.0" HEAD
 git push origin refs/tags/v1.0.0
 ```
 
-The helper checks the highest numeric vMAJOR.MINOR.PATCH tag, verifies its SSH signature, and requires a fast-forward. A branch push alone does not publish a release. Each installation rechecks the exact approved revision. A changed dependency list requires a manual update.
+The helper checks the highest numeric vMAJOR.MINOR.PATCH tag that is in the chosen branch's history, verifies its SSH signature, and requires a fast-forward. A branch push alone does not publish a release. Each installation rechecks the exact approved revision. A changed dependency list requires a manual update.
 
 Agent jobs arrive with the next authenticated report. A random receipt authorizes progress only for that job. Installations run one at a time and a failure stops the queue. The helper checks for a fresh report from the expected revision and, where applicable, the running server commit. Failed restarts or missing health confirmation trigger an attempt to restore the prior Git commit. Back up the database before upgrading. Code rollback cannot undo database migrations or recover a machine that loses power.
 
 History and job state live in a separate SQLite file next to the dashboard database with a `.updates` suffix. Queued installs expire after an hour. Checks and active installs time out after 15 minutes without progress.
+
+## Choosing the branch
+
+**Settings → Software updates → Update branch** picks the branch that releases come from. The default is `main`. The list is what the dashboard's own checkout sees on its Git origin, and **Refresh list** asks again. The same branch applies to the dashboard and to every agent.
+
+A branch is only a place to look. A version is offered when its signed tag is in that branch's history, so tag a commit on the branch you want to ship from (for example `v1.3.0` on `dev`). A tag made on `dev` is never offered to a machine following `main` until the commit reaches `main`. Signatures are checked as always: a lightweight tag, or one signed by a key that is not trusted (an upstream project's release, say), is passed over for the next newest.
+
+When the branch changes, the checks made for the old one are forgotten and every machine is checked again. An install in progress blocks the change. A machine that is behind the new branch's release moves to it and then follows it, as a local branch of the same name. The checkout is only ever moved forward: if the branch is behind this machine, or has diverged from it, the update is refused and the machine has to be switched by hand. If the new version does not come up healthy, the machine goes back to the branch and commit it was on.
+
+Machines running an updater from before this option only follow `main`. While another branch is chosen, their checks are refused with a message saying so; update them by hand once.
+
+## Following a fork or a development branch
+
+1. Point the checkout's `origin` at the repository releases are published from, and keep the checkout on a branch, clean.
+2. Make an SSH key to sign releases with and keep its private half off the machines being updated. Put the public half where the updater reads trusted signers: `~/.config/wyrmwatch/allowed_signers` of the user the dashboard runs as (`/etc/wyrmwatch/allowed_signers` on Linux, `%ProgramData%/Wyrmwatch/allowed_signers` on Windows), in the format `release-key ssh-ed25519 AAAA...` with a `namespaces="git"` option as in `scripts/release_signers`. This takes precedence over the signers file shipped in the checkout, which belongs to the upstream project.
+3. Choose the branch under Software updates, tag a commit on it with `git tag -s`, push the tag, and use **Check all**.

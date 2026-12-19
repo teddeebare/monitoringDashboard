@@ -11,6 +11,8 @@ const active = job => !['done', 'failed', 'cancelled'].includes(job.state);
 const short = hash => hash?.slice(0, 8) || 'Unknown';
 let devices = [];
 let busy = false;
+let branch = '';        // the branch updates come from, as the dashboard has it
+let listed = '';        // the branch list last drawn, so a refresh does not redraw the menu
 
 function row(w) {
     const status = w.job?.detail === 'Waiting for signed release check' ? 'Checking before update'
@@ -22,7 +24,8 @@ function row(w) {
                 ${selected.has(w.name) ? 'checked' : ''} ${w.ready ? '' : 'disabled'}>` : ''}
             <div><strong>${esc(w.name)}</strong><small>${esc(w.platform || 'Awaiting connection')}${w.role === 'both' ? ' · Server + agent' : ''}${w.authenticated ? ' / Signed requests' : ''}</small></div>
         </div>
-        <div><small>Installed</small><code>${esc(short(w.revision))}</code></div>
+        <div><small>Installed</small><code>${esc(short(w.revision))}</code>
+            ${w.checkout ? '<small>On branch ' + esc(w.checkout) + '</small>' : ''}</div>
         <div><small>Release</small>${esc(w.tag || '—')} <small>${w.candidate ? esc(short(w.candidate)) : ''}</small>
             ${w.checked ? '<small>Checked ' + esc(new Date(w.checked * 1000).toLocaleTimeString()) + '</small>' : ''}</div>
         <span class="update-state" data-state="${esc(status)}">${esc(status)}</span>
@@ -32,7 +35,33 @@ function row(w) {
         </div></article>`;
 }
 
+/** The menu of branches origin has, always holding the one in use. */
+function drawBranches(names) {
+    const all = names.includes(branch) ? names : [branch, ...names];
+    const key = branch + '|' + all.join('|');
+    if (key === listed) return;
+    listed = key;
+    $('branch').innerHTML = all.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+    $('branch').value = branch;
+}
+
+async function loadBranches(refresh = false) {
+    try {
+        const data = await getJson(base + '/branches' + (refresh ? '?refresh=true' : ''));
+        branch = data.branch;
+        drawBranches(data.branches);
+        $('branch-note').textContent = data.error
+            ? `Could not read the branch list (${data.error}). The current branch stays in use.` : '';
+    } catch {
+        $('branch-note').textContent = 'Could not load the branch list.';
+    }
+}
+
 function render(data) {
+    if (data.branch !== branch) {
+        branch = data.branch;
+        drawBranches(listed ? listed.split('|').slice(1) : []);
+    }
     devices = data.targets;
     for (const w of devices) {
         w.job = data.jobs.find(j => active(j) && j.name === w.name);
@@ -96,7 +125,7 @@ async function submit(action, list) {
     if (action === 'install') {
         const releases = list.map(w => w.name + ' → ' + (w.available && !w.job
             ? w.tag + ' (' + short(w.candidate) + ')' : 'Latest signed release if available'));
-        if (!confirm('Install updates and restart updated services?\n\n' + releases.join('\n') +
+        if (!confirm('Install updates from branch ' + branch + ' and restart updated services?\n\n' + releases.join('\n') +
             (list.some(w => w.role !== 'agent') ? '\n\nThe dashboard will briefly disconnect.' : ''))) return;
         if (list.every(w => w.role === 'agent')) action = 'latest';
     }
@@ -133,10 +162,29 @@ async function start() {
         const name = event.target.closest('.worker').dataset.name;
         perform(() => submit(action, devices.filter(w => w.name === name)));
     };
+    $('branch').onchange = async () => {
+        const chosen = $('branch').value;
+        if (chosen === branch) return;
+        if (!confirm(`Follow branch ${chosen}?\n\nEvery machine is checked again against the signed releases on ${chosen}. ` +
+            'A machine already ahead of that branch is not moved back; one that is behind it can then be updated.')) {
+            $('branch').value = branch;
+            return;
+        }
+        try {
+            await change('/branch', { branch: chosen }, 'PUT');
+            branch = chosen;
+        } catch (error) {
+            $('branch').value = branch;
+            window.alert(error.message);
+        }
+        await refresh();
+    };
+    $('branch-refresh').onclick = () => loadBranches(true);
     $('check-all').onclick = () => perform(() => submit('check', devices.filter(w => w.online && !w.job && !w.reason)));
     $('selected').onclick = () => perform(() => submit('install', devices.filter(w => selected.has(w.name))));
     $('install-all').onclick = () => perform(() => submit('install', devices.filter(w => w.eligible)));
     await refresh();
+    await loadBranches();
     setInterval(refresh, 5000);
 }
 start();

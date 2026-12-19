@@ -45,3 +45,6 @@
     .updates .page-head { flex-wrap: wrap; gap: 12px; }
     .update-head h2 { width: 100%; }
 }
+.branch-pick { margin: 0; }
+.branch-pick select { min-width: 200px; max-width: 100%; }
+#branch-note:not(:empty) { color: var(--warn); }
