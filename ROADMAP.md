@@ -35,6 +35,17 @@ Design each one before building it. How to add a kind of tile: the top of `front
       charts and the device cards cover, which figures a device card carries.
 - [ ] A layout per account, as well as the shared one.
 
+## Next: a new agent
+
+A compiled agent (Rust) that discovers the hardware, reports what it found and collects only what the dashboard
+turns on, with remote polling of management controllers, a NAS and UPSes. Plan and open decisions:
+`docs/AGENT_PLAN.md`.
+
+- [ ] Phase 0: record versions and layout of the test machines (an HPE iLO server, a Synology NAS, a Pi, a Windows
+      PC) and capture test fixtures from them. iLO and Synology come first.
+- [ ] Phase 1: the sensor model, new agent endpoints, enrolment and the Agents page in Settings.
+- [ ] A detailed Network page (per-interface figures, errors, latency, connections).
+
 ## Next: configurable from the browser
 
 - [ ] Files page folders in Settings, asking for the password again on saving.
