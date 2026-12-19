@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/dashboard.css">
 </head>
 <body>
 
@@ -46,38 +47,55 @@
 </header>
 
 <main class="shell overview">
-    <div class="page-head">
+    <div class="page-head dash-head">
         <div>
             <h1 class="page-head__title">Overview</h1>
             <p class="page-head__sub">Agent reports every 5 seconds</p>
         </div>
-        <a class="history-link" href="#devices"><i class="fa-solid fa-server"></i> View devices</a>
+        <div class="dash-tools" data-admin>
+            <button type="button" class="btn btn--quiet" id="dash-edit" disabled><i class="fa-solid fa-pen"></i> Edit</button>
+            <button type="button" class="btn btn--quiet" id="dash-add-group" hidden><i class="fa-solid fa-plus"></i> Add group</button>
+            <button type="button" class="btn btn--quiet" id="dash-reset" hidden>Start again</button>
+            <button type="button" class="btn btn--quiet" id="dash-cancel" hidden>Cancel</button>
+            <button type="button" class="btn" id="dash-save" hidden>Save</button>
+        </div>
     </div>
 
     <div id="stream-warning" role="status" hidden>Reconnecting. Readings may be out of date.</div>
-    <div class="fleet">
-        <div class="stat" id="stat-nodes-card">
+    <p class="settings__status" id="dash-status" role="status" hidden></p>
+    <div id="dash-board"></div>
+    <div class="empty" id="dash-empty" hidden>
+        <span class="empty__icon"><i class="fa-solid fa-table-cells-large"></i></span>
+        <p class="empty__title">Nothing on the Overview</p>
+        <p class="empty__sub" id="dash-empty-sub">Select Edit, then add a group and some tiles.</p>
+    </div>
+
+    <!-- The parts of this page. Each one is drawn by the page's script (devices.js)
+         wherever it sits, and a tile of the matching kind picks it up and shows it
+         (dashboard-tiles.js). Parts that no tile holds wait here, hidden. -->
+    <div id="overview-parts" hidden>
+        <div class="stat" id="stat-nodes-card" data-part="nodes">
             <span class="stat__label eyebrow"><i class="fa-solid fa-signal"></i>Nodes online</span>
             <div class="stat__value" id="stat-nodes">—</div>
             <div class="stat__foot" id="stat-nodes-foot">Waiting for agents</div>
         </div>
-        <a class="stat stat--link" id="stat-alerts-card" href="alerts.html">
+        <a class="stat stat--link" id="stat-alerts-card" href="alerts.html" data-part="alerts">
             <span class="stat__label eyebrow"><i class="fa-solid fa-triangle-exclamation"></i>Alerts</span>
             <div class="stat__value" id="stat-alerts">—</div>
             <div class="stat__foot" id="stat-alerts-foot">Loading alerts</div>
         </a>
-        <div class="stat" data-tone="power">
+        <div class="stat" data-tone="power" data-part="power">
             <span class="stat__label eyebrow"><i class="fa-solid fa-bolt"></i>Lab power</span>
             <div class="stat__value" id="stat-power">—</div>
             <div class="stat__foot" id="stat-power-foot">Physical nodes</div>
         </div>
-        <div class="stat">
+        <div class="stat" data-part="cost">
             <span class="stat__label eyebrow"><i class="fa-solid fa-receipt"></i>Monthly cost</span>
             <div class="stat__value" id="stat-cost" title="Monthly estimate from the last 30 days of power readings">—</div>
             <div class="stat__foot cost-line"><span>Current</span><b id="stat-cost-now">—</b></div>
             <div class="stat__foot cost-line"><span>24h avg</span><b id="stat-cost-foot">—</b></div>
         </div>
-        <div class="stat" id="stat-updates-card">
+        <div class="stat" id="stat-updates-card" data-part="updates">
             <span class="stat__label eyebrow"><i class="fa-solid fa-circle-arrow-up"></i>Pending updates</span>
             <div class="stat__value" id="stat-updates">—</div>
             <div class="stat__foot" id="stat-updates-foot">Waiting for agents</div>
@@ -89,24 +107,22 @@
                 <span class="stat__check-note" id="updates-check-note"></span>
             </div>
         </div>
-    </div>
 
-    <!-- One range selector scopes every chart below it. -->
-    <div class="section-head" id="history">
-        <div>
-            <h2 class="section-head__title">Resource history</h2>
-            <p class="section-head__sub" id="trend-sub">Last 6 hours</p>
+        <!-- One range selector scopes every chart. Without this part the charts show 6 hours. -->
+        <div class="section-head history-range" id="history" data-part="range">
+            <div>
+                <h2 class="section-head__title">Resource history</h2>
+                <p class="section-head__sub" id="trend-sub">Last 6 hours</p>
+            </div>
+            <div class="segmented" id="range-selector">
+                <button type="button" class="is-active" data-range="6h">6H</button>
+                <button type="button" data-range="24h">24H</button>
+                <button type="button" data-range="7d">7D</button>
+                <button type="button" data-range="30d">30D</button>
+            </div>
         </div>
-        <div class="segmented" id="range-selector">
-            <button type="button" class="is-active" data-range="6h">6H</button>
-            <button type="button" data-range="24h">24H</button>
-            <button type="button" data-range="7d">7D</button>
-            <button type="button" data-range="30d">30D</button>
-        </div>
-    </div>
 
-    <div class="load-grid">
-        <section class="panel trend trend--small">
+        <section class="panel trend trend--small" data-part="cpu">
             <div class="panel__head">
                 <div>
                     <div class="panel__title"><i class="fa-solid fa-microchip"></i>CPU</div>
@@ -119,7 +135,7 @@
                 <div class="trend__tip" id="cpu-tip"></div>
             </div>
         </section>
-        <section class="panel trend trend--small">
+        <section class="panel trend trend--small" data-part="memory">
             <div class="panel__head">
                 <div>
                     <div class="panel__title"><i class="fa-solid fa-memory"></i>Memory</div>
@@ -132,7 +148,7 @@
                 <div class="trend__tip" id="mem-tip"></div>
             </div>
         </section>
-        <section class="panel trend trend--small">
+        <section class="panel trend trend--small" data-part="network">
             <div class="panel__head">
                 <div>
                     <div class="panel__title"><i class="fa-solid fa-arrows-up-down"></i>Network</div>
@@ -148,45 +164,62 @@
                 <div class="trend__tip" id="net-tip"></div>
             </div>
         </section>
-    </div>
+        <section class="panel trend" data-part="power-draw">
+            <div class="panel__head">
+                <div>
+                    <div class="panel__title"><i class="fa-solid fa-bolt"></i>Power draw</div>
+                    <div class="panel__sub">Physical nodes only · VMs excluded</div>
+                    <div class="panel__sub" id="stat-cost-avg"></div>
+                </div>
+            </div>
+            <div class="trend__body">
+                <canvas class="trend__canvas" id="trend-canvas"></canvas>
+                <div class="trend__tip" id="trend-tip"></div>
+            </div>
+        </section>
 
-    <section class="panel trend">
-        <div class="panel__head">
-            <div>
-                <div class="panel__title"><i class="fa-solid fa-bolt"></i>Power draw</div>
-                <div class="panel__sub">Physical nodes only · VMs excluded</div>
-                <div class="panel__sub" id="stat-cost-avg"></div>
+        <div id="devices" data-part="devices">
+            <div class="device-tools">
+                <h2>Devices <span id="device-count"></span></h2>
+                <label class="device-search">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input id="device-search" type="search" aria-label="Search devices by hostname or IP" placeholder="Search name or IP">
+                </label>
+                <select id="device-filter" aria-label="Device status">
+                    <option value="all">All statuses</option>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                </select>
+            </div>
+            <p id="device-none" role="status" hidden>No matching devices. Try another name or status.</p>
+            <div id="move-status" class="sr-only" role="status"></div>
+            <div class="node-grid" id="node-grid">
+                <div class="empty" id="node-empty" hidden>
+                    <span class="empty__icon"><i class="fa-solid fa-satellite-dish"></i></span>
+                    <p class="empty__title">No agents reporting yet</p>
+                    <p class="empty__sub">Start <code>agent.py</code> on a machine with the server URL and agent key set, and it will appear here within a few seconds.</p>
+                </div>
             </div>
         </div>
-        <div class="trend__body">
-            <canvas class="trend__canvas" id="trend-canvas"></canvas>
-            <div class="trend__tip" id="trend-tip"></div>
-        </div>
-    </section>
-
-    <div class="device-tools" id="devices">
-        <h2>Devices <span id="device-count"></span></h2>
-        <label class="device-search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="device-search" type="search" aria-label="Search devices by hostname or IP" placeholder="Search name or IP">
-        </label>
-        <select id="device-filter" aria-label="Device status">
-            <option value="all">All statuses</option>
-            <option value="online">Online</option>
-            <option value="offline">Offline</option>
-        </select>
     </div>
-    <p id="device-none" role="status" hidden>No matching devices. Try another name or status.</p>
-    <div id="move-status" class="sr-only" role="status"></div>
-    <div class="node-grid" id="node-grid">
-        <div class="empty" id="node-empty" hidden>
-            <span class="empty__icon"><i class="fa-solid fa-satellite-dish"></i></span>
-            <p class="empty__title">No agents reporting yet</p>
-            <p class="empty__sub">Start <code>agent.py</code> on a machine with the server URL and agent key set, and it will appear here within a few seconds.</p>
-        </div>
-    </div>
-
 </main>
+
+<aside class="drawer" id="tile-drawer" aria-hidden="true" aria-label="Tile details">
+    <div class="drawer__scrim"></div>
+    <div class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="tile-drawer-name">
+        <header class="drawer__head">
+            <div class="drawer__title">
+                <h2 id="tile-drawer-name">Tile</h2>
+                <p id="tile-drawer-sub"></p>
+            </div>
+            <button class="icon-btn" id="tile-drawer-close" type="button" title="Close" aria-label="Close details">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </header>
+        <div class="drawer__body" id="tile-drawer-body"></div>
+    </div>
+</aside>
+
 
 <footer class="foot">
     <div class="foot__inner shell">

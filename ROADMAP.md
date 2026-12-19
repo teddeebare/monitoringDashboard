@@ -19,16 +19,21 @@ watch the server hardware underneath.
 - A newly connected app is added to the Services list by itself.
 - Software updates: a branch selector (Settings, Software updates). Releases are signed tags in that branch's
   history; the dashboard and each agent follow it. Fork setup: docs/REMOTE_UPDATES.md.
-- A Dashboard page as the front page: named groups of tiles in four sizes, an edit mode, a side panel per
-  tile, one saved layout for all screens. Only a blank tile so far.
+- The Overview is the front page and the configurable dashboard: named groups of tiles in five sizes, an
+  edit mode, a side panel per tile, one saved layout for all screens. Every part of the page (the five
+  figures, the charts, the history range, the device cards) is a tile that can be hidden, moved or resized,
+  and a group chooses how wide its columns are. The Dashboard page is gone; its address leads here.
 - The menu fits any window width, and Settings uses a wide screen.
 
 ## Next: dashboard tiles
 
 Design each one before building it. How to add a kind of tile: the top of `frontend/js/dashboard-tiles.js`.
 
-- [ ] A device tile, like the card on the Devices page: compressed or full, details in the side panel.
+- [ ] A device tile for one machine, like the card on the Devices page: compressed or full, details in the side panel.
 - [ ] App tiles with an up/down light, from the monitored services.
+- [ ] Choose what a tile shows, to cut the repeats between figures, charts and cards: which machines the
+      charts and the device cards cover, which figures a device card carries.
+- [ ] A layout per account, as well as the shared one.
 
 ## Next: configurable from the browser
 

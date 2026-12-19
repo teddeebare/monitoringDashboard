@@ -1,4 +1,4 @@
-"""The Dashboard page: the site's front page, and the layout behind it."""
+"""The Overview page's saved layout, and the site's front page."""
 
 import asyncio
 
@@ -13,8 +13,14 @@ router = APIRouter()
 
 @router.get("/", include_in_schema=False)
 async def front_page():
-    """The dashboard opens first. Relative, so a proxy serving under a path still works."""
-    return RedirectResponse("dashboard.html")
+    """The Overview opens first. Relative, so a proxy serving under a path still works."""
+    return RedirectResponse("index.html")
+
+
+@router.get("/dashboard.html", include_in_schema=False)
+async def old_dashboard_page():
+    """The Dashboard page became the Overview; bookmarks and installed copies still arrive here."""
+    return RedirectResponse("index.html")
 
 
 @router.get("/api/dashboard")

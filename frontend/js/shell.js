@@ -26,7 +26,6 @@ export function mountShell() {
 function mountNavigation() {
     const groups = [
         ['', [
-            ['Dashboard', 'dashboard.html', 'table-cells-large'],
             ['Overview', 'index.html', 'gauge-high'],
         ]],
         ['Infrastructure', [
@@ -56,7 +55,7 @@ function mountNavigation() {
     sidebar.className = 'sidebar';
     sidebar.id = 'sidebar';
     sidebar.innerHTML = `
-        <a class="brand" href="dashboard.html" aria-label="Wyrmwatch home">
+        <a class="brand" href="index.html" aria-label="Wyrmwatch home">
             <span class="brand__mark"><i class="fa-solid fa-dragon"></i></span>
             <span class="brand__name">Wyrm<span>watch</span></span>
         </a>

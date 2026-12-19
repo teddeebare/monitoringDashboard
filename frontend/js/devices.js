@@ -18,6 +18,7 @@ import {
 import { forecastLine, driveRow } from './drives.js';
 import { GPU_CHART, GPU_LEGEND, gpuBody, gpuVersions, refreshDetails } from './gpu.js';
 import { isAdmin } from './role.js';
+import { mountBoard } from './overview-board.js';
 
 /* --- State -------------------------------------------------------------- */
 
@@ -1803,6 +1804,7 @@ async function start() {
     if (!await ensureAuthenticated()) return;
 
     mountShell();
+    mountBoard();
     unlockAudioOnInteraction();
 
     const chart = (id, opts) => createTrendChart(

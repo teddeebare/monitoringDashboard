@@ -1,16 +1,15 @@
-/* The Dashboard: named groups of tiles that each person's screen lays out for
-itself. Admins change it in edit mode and save the whole layout at once
-(backend/api_dashboard.py). Which groups are folded away is this browser's own. */
+/* The Overview's board: named groups of tiles that each person's screen lays out
+for itself. The tiles are the parts of the page (dashboard-tiles.js). Admins
+change the board in edit mode and save the whole layout at once
+(backend/api_dashboard.py). Until one is saved the default layout is shown.
+Which groups are folded away is this browser's own. */
 
-import { ensureAuthenticated } from './auth.js';
-import { mountShell } from './shell.js';
-import { connectStream } from './stream.js';
 import { getJson } from './api.js';
 import { send, statusLine } from './settings-form.js';
 import { isAdmin } from './role.js';
 import { toast } from './toast.js';
 import { esc } from './format.js';
-import { SIZES, TILE_TYPES, typeOf } from './dashboard-tiles.js';
+import { SIZES, WIDTHS, TILE_TYPES, DEFAULT_LAYOUT, typeOf } from './dashboard-tiles.js';
 
 const $ = (id) => document.getElementById(id);
 const board = $('dash-board');
@@ -23,9 +22,11 @@ let cleanups = [];           // stop functions of the tiles on screen
 let dragging = null;
 let suppressClick = false;
 
-const groups = () => draft ?? saved.groups;
+// Revision 0 is a layout nobody has saved: the page as it came.
+const shown = () => (saved.revision === 0 ? DEFAULT_LAYOUT : saved.groups);
+const groups = () => draft ?? shown();
 const newId = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
-const isDirty = () => draft !== null && JSON.stringify(draft) !== JSON.stringify(saved.groups);
+const isDirty = () => draft !== null && JSON.stringify(draft) !== JSON.stringify(shown());
 const nameOf = (tile) => tile.title || typeOf(tile).label;
 
 function readFolded() {
@@ -59,21 +60,27 @@ function tileElement(tile) {
     el.className = 'dtile';
     el.dataset.id = tile.id;
     el.dataset.size = tile.size;
-    const name = editing
+    // A part with a heading of its own shows no frame or name of the tile's.
+    const bare = type.bare && !editing && tile.size !== 'compact';
+    if (bare) el.classList.add('dtile--bare');
+    const name = editing && !type.bare
         ? `<input class="dtile__input" type="text" data-field="title" value="${esc(tile.title)}" maxlength="60"
                   placeholder="${esc(type.label)}" aria-label="Tile name">`
-        : `<span class="dtile__name">${esc(nameOf(tile))}</span>`;
+        : `<span class="dtile__name">${esc(type.bare ? type.label : nameOf(tile))}</span>`;
     const tools = !editing ? '' : `<span class="dtile__tools">
+        ${type.option ? iconButton('option', 'fa-gear', `${type.option.label}`, ' aria-haspopup="menu"') : ''}
         ${iconButton('size', SIZES[tile.size].icon, `Tile size: ${SIZES[tile.size].label}`, ' aria-haspopup="menu"')}
         ${iconButton('grip', 'fa-grip-vertical', 'Drag to move (or focus and use the arrow keys)')}
         ${iconButton('remove-tile', 'fa-trash-can', 'Remove tile')}
     </span>`;
-    el.innerHTML = `<div class="dtile__head"><span class="dtile__icon"><i class="fa-solid ${type.icon}"></i></span>${name}${tools}</div>`;
+    if (!bare) {
+        el.innerHTML = `<div class="dtile__head"><span class="dtile__icon"><i class="fa-solid ${type.icon}"></i></span>${name}${tools}</div>`;
+    }
     if (tile.size !== 'compact') {
         const body = document.createElement('div');
         body.className = 'dtile__body';
         el.append(body);
-        const stop = type.draw(body, { tile, size: tile.size });
+        const stop = type.draw(body, { tile, size: tile.size, editing });
         if (stop) cleanups.push(stop);
     }
     if (!editing && type.details) {
@@ -98,8 +105,10 @@ function groupElement(group, i) {
         : `<h2 class="service-group__title">${esc(group.name)}</h2>`;
     const lead = editing ? '' : iconButton('fold', open ? 'fa-chevron-down' : 'fa-chevron-right',
         `${open ? 'Fold' : 'Open'} ${esc(group.name)}`, ` aria-expanded="${open}"`);
+    const width = group.width ?? 'regular';
     const tools = !editing ? '' : `<span class="dgroup__tools">
         <button type="button" class="btn btn--quiet" data-do="add-tile" aria-haspopup="menu"><i class="fa-solid fa-plus"></i> Add tile</button>
+        ${iconButton('width', 'fa-table-columns', `Column width: ${WIDTHS[width]?.label ?? width}`, ' aria-haspopup="menu"')}
         ${iconButton('group-up', 'fa-arrow-up', 'Move group up', i === 0 ? ' disabled' : '')}
         ${iconButton('group-down', 'fa-arrow-down', 'Move group down', i === groups().length - 1 ? ' disabled' : '')}
         ${iconButton('remove-group', 'fa-trash-can', 'Remove group')}
@@ -108,6 +117,7 @@ function groupElement(group, i) {
         <span class="service-group__count">${group.tiles.length}</span><span class="service-group__rule"></span>${tools}</div>`;
     const grid = document.createElement('div');
     grid.className = 'dgroup__grid';
+    grid.dataset.width = width;
     grid.hidden = !open;
     grid.append(...group.tiles.map(tileElement));
     if (editing && !group.tiles.length) {
@@ -123,7 +133,7 @@ function render() {
     board.replaceChildren(...groups().map(groupElement));
     $('dash-empty').hidden = groups().length > 0;
     $('dash-edit').hidden = draft !== null;
-    for (const id of ['dash-add-group', 'dash-cancel', 'dash-save']) $(id).hidden = draft === null;
+    for (const id of ['dash-add-group', 'dash-reset', 'dash-cancel', 'dash-save']) $(id).hidden = draft === null;
 }
 
 /* --- Editing ------------------------------------------------------------- */
@@ -133,8 +143,14 @@ const tileIn = (group, el) => group.tiles.find((t) => t.id === el.closest('.dtil
 const focusOn = (selector) => board.querySelector(selector)?.focus();
 
 function startEditing() {
-    draft = structuredClone(saved.groups);
+    draft = structuredClone(shown());
     statusLine($('dash-status'), '');
+    render();
+}
+
+function startAgain() {
+    if (!window.confirm('Replace the groups being edited with the default Overview?')) return;
+    draft = structuredClone(DEFAULT_LAYOUT);
     render();
 }
 
@@ -168,7 +184,7 @@ async function save() {
 }
 
 function addGroup() {
-    const group = { id: newId('g'), name: '', tiles: [] };
+    const group = { id: newId('g'), name: '', width: 'regular', tiles: [] };
     draft.push(group);
     render();
     focusOn(`.dgroup[data-id="${group.id}"] .dgroup__input`);
@@ -188,8 +204,10 @@ function act(button) {
     const group = groupOf(button);
     const at = draft.indexOf(group);
     if (what === 'add-tile') {
-        openMenu(button, Object.entries(TILE_TYPES).map(([key, t]) => ({ key, ...t })),
-            (kind) => addTile(group, kind));
+        // A piece of the page can be in one tile only.
+        const placed = new Set(draft.flatMap((g) => g.tiles).map((t) => typeOf(t).part).filter(Boolean));
+        openMenu(button, Object.entries(TILE_TYPES).filter(([, t]) => !placed.has(t.part))
+            .map(([key, t]) => ({ key, ...t })), (kind) => addTile(group, kind));
     } else if (what === 'group-up' || what === 'group-down') {
         const to = what === 'group-up' ? at - 1 : at + 1;
         [draft[at], draft[to]] = [draft[to], draft[at]];
@@ -203,6 +221,24 @@ function act(button) {
     } else if (what === 'remove-tile') {
         group.tiles.splice(group.tiles.indexOf(tileIn(group, button)), 1);
         render();
+    } else if (what === 'width') {
+        const now = group.width ?? 'regular';
+        openMenu(button, Object.entries(WIDTHS).map(([key, w]) => ({ key, icon: 'fa-table-columns', ...w, checked: key === now })),
+            (width) => {
+                group.width = width;
+                render();
+                focusOn(`.dgroup[data-id="${group.id}"] [data-do="width"]`);
+            });
+    } else if (what === 'option') {
+        const tile = tileIn(group, button);
+        const { key, choices, label } = typeOf(tile).option;
+        const now = tile.options?.[key] ?? choices[0].value;
+        openMenu(button, choices.map((c) => ({ key: c.value, label: c.label, icon: c.icon, hint: label, checked: c.value === now })),
+            (value) => {
+                tile.options = { ...tile.options, [key]: value };
+                render();
+                focusOn(`.dtile[data-id="${tile.id}"] [data-do="option"]`);
+            });
     } else if (what === 'size') {
         const tile = tileIn(group, button);
         openMenu(button, Object.entries(SIZES).map(([key, s]) => ({ key, ...s, checked: key === tile.size })),
@@ -376,7 +412,7 @@ let drawerStop = null;
 let openedFrom = null;
 
 function openDrawer(el) {
-    const group = saved.groups.find((g) => g.id === el.closest('.dgroup').dataset.id);
+    const group = shown().find((g) => g.id === el.closest('.dgroup').dataset.id);
     const tile = group.tiles.find((t) => t.id === el.dataset.id);
     const body = $('tile-drawer-body');
     body.replaceChildren();
@@ -403,6 +439,7 @@ function closeDrawer() {
 function wire() {
     $('dash-edit').addEventListener('click', startEditing);
     $('dash-add-group').addEventListener('click', addGroup);
+    $('dash-reset').addEventListener('click', startAgain);
     $('dash-cancel').addEventListener('click', cancel);
     $('dash-save').addEventListener('click', save);
 
@@ -463,17 +500,16 @@ async function load() {
     } catch (err) {
         // Saving now would replace a layout that was never seen.
         $('dash-edit').disabled = true;
+        render();   // the page still shows its machines, in the default order
         statusLine($('dash-status'), `The dashboard could not be loaded (${err.message}).`);
     }
 }
 
-async function start() {
-    if (!await ensureAuthenticated()) return;
-    mountShell();
-    connectStream({});   // keeps the topbar's link indicator honest
+/** Called by the page's script (devices.js) once the shell is up and the person signed in. */
+export async function mountBoard() {
     wire();
     if (!isAdmin()) $('dash-empty-sub').textContent = 'An admin has not set it up yet.';
     await load();
+    // The menu's Devices link: the board was empty when the browser looked for it.
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
-
-start();

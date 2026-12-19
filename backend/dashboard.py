@@ -1,4 +1,4 @@
-"""The Dashboard page's layout: named groups, each holding tiles.
+"""The Overview page's layout: named groups, each holding tiles.
 
 One layout for everyone who signs in; admins change it. It is kept as order and
 size, never as positions on a screen, so the page can reflow to any width.
@@ -12,7 +12,8 @@ import re
 import sqlite3
 
 KEY = "dashboard_layout"
-SIZES = ("compact", "normal", "wide", "large")
+SIZES = ("compact", "normal", "wide", "large", "full")
+WIDTHS = ("narrow", "regular", "wide")     # how wide a group's columns are
 MAX_GROUPS = 30
 MAX_TILES = 200
 MAX_OPTIONS = 2000      # characters of JSON per tile
@@ -67,8 +68,11 @@ def clean(groups) -> list:
     for raw in groups:
         if not isinstance(raw, dict) or not isinstance(raw.get("tiles", []), list):
             raise ValueError("A group is not a group")
+        width = raw.get("width", "regular")
+        if width not in WIDTHS:
+            raise ValueError(f"A group's column width must be one of {', '.join(WIDTHS)}")
         result.append({"id": _id(raw, group_ids, "A group"),
-                       "name": _text(raw, "name", "A group's name", 40, True),
+                       "name": _text(raw, "name", "A group's name", 40, True), "width": width,
                        "tiles": [_tile(t, tile_ids) for t in raw.get("tiles", [])]})
         if len(tile_ids) > MAX_TILES:
             raise ValueError(f"A dashboard holds up to {MAX_TILES} tiles")

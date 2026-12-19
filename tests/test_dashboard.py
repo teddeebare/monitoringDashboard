@@ -1,7 +1,9 @@
-"""The Dashboard page's saved layout, and that it is the front page."""
+"""The Overview page's saved layout, and that it is the front page."""
 
 import json
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +12,10 @@ import audit
 import dashboard
 import main
 
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+
 TILE = {"id": "t1", "type": "blank", "size": "wide", "title": "First", "options": {}}
-GROUP = {"id": "g1", "name": "Media", "tiles": [TILE]}
+GROUP = {"id": "g1", "name": "Media", "width": "regular", "tiles": [TILE]}
 
 
 @pytest.fixture
@@ -95,8 +99,46 @@ def test_only_signed_in_accounts_read_and_only_admins_save(client):
     assert save(client, 0, GROUP).status_code == 403
 
 
-def test_the_dashboard_is_the_front_page(client):
+def test_a_group_without_a_width_is_regular(client):
+    bare = {"id": "g1", "name": "Media", "tiles": []}
+    assert save(client, 0, bare).status_code == 200
+    assert client.get("/api/dashboard").json()["groups"] == [{**bare, "width": "regular"}]
+
+
+@pytest.mark.parametrize("bad", ["huge", "", 3, None])
+def test_a_width_that_is_not_one_of_the_three_is_refused(client, bad):
+    assert save(client, 0, {**GROUP, "width": bad}).status_code == 400
+
+
+@pytest.mark.parametrize("width", ["narrow", "regular", "wide"])
+def test_each_width_is_kept(client, width):
+    assert save(client, 0, {**GROUP, "width": width}).status_code == 200
+    assert client.get("/api/dashboard").json()["groups"][0]["width"] == width
+
+
+def test_a_tile_can_span_the_full_width(client):
+    assert save(client, 0, {**GROUP, "tiles": [{**TILE, "size": "full"}]}).status_code == 200
+
+
+def test_the_overview_is_the_front_page(client):
     reply = client.get("/", follow_redirects=False)
-    assert reply.status_code == 307 and reply.headers["location"] == "dashboard.html"
-    assert "Dashboard" in client.get("/dashboard.html").text
-    assert client.get("/index.html").status_code == 200
+    assert reply.status_code == 307 and reply.headers["location"] == "index.html"
+    assert "Overview" in client.get("/index.html").text
+
+
+def test_the_old_dashboard_address_goes_to_the_overview(client):
+    reply = client.get("/dashboard.html", follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == "index.html"
+    assert not (FRONTEND / "dashboard.html").exists()
+
+
+def test_every_part_a_tile_shows_is_on_the_page():
+    """A kind of tile names a piece of index.html; one that is not there draws a note."""
+    page = (FRONTEND / "index.html").read_text(encoding="utf8")
+    tiles = (FRONTEND / "js" / "dashboard-tiles.js").read_text(encoding="utf8")
+    named = set(re.findall(r"partKind\('([a-z-]+)'", tiles))
+    on_page = set(re.findall(r'data-part="([a-z-]+)"', page))
+    assert named and named == on_page
+    # The default layout offers each piece once, and nothing else.
+    placed = re.findall(r"tile\('([a-z-]+)'", tiles)
+    assert sorted(placed) == sorted(named)
