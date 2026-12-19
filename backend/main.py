@@ -1868,6 +1868,7 @@ async def startup_event():
     asyncio.create_task(scrutiny_loop())
     asyncio.create_task(dns_check_loop())
     asyncio.create_task(cert_check_loop())
+    asyncio.create_task(api_updater.check_loop())
 
 async def shutdown_event():
     # The loop only saves once a minute; keep the latest reports on a restart.
@@ -1974,6 +1975,9 @@ for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_
               api_integrations, api_ai, api_more, api_files, api_services, api_plex,
               api_dashboard, api_lock):
     app.include_router(_area.router)
+
+import api_updater  # noqa: E402
+app.include_router(api_updater.router)
 
 # Mount frontend static files
 backend_dir = os.path.dirname(os.path.abspath(__file__))

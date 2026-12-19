@@ -14,6 +14,8 @@ import urllib.error
 import psutil
 
 from backup import Backup
+import software_updates
+import update_auth
 
 # Configuration. The install script writes these into an environment file
 # (/etc/homelab-agent.env on Linux) so this source file stays identical on
@@ -1607,24 +1609,39 @@ def check_requested(reply):
     state.last_update_check = 0.0
     state.last_docker_check = 0.0
 
+_sign_https_reports = False
+
+
 def send_metrics(data):
     """POST JSON payload to server with verification key."""
+    global _sign_https_reports
     # Last thing before sending: the dashboard compares it with its own clock.
+    https = urllib.parse.urlsplit(SERVER_URL).scheme == "https"
+    signed = (AGENT_KEY.startswith(update_auth.PREFIX) or update_auth.private_http(SERVER_URL)
+              or (https and _sign_https_reports))
+    data["software_update"] = software_updates.capabilities(SERVER_URL, signed)
     data["sent_at"] = time.time()
     payload = json.dumps(data).encode("utf-8")
-    req = urllib.request.Request(
-        SERVER_URL,
-        data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "X-Agent-Key": AGENT_KEY
-        }
-    )
     try:
-        with urllib.request.urlopen(req, timeout=3) as response:
-            body = response.read()
+        if signed:
+            body, proof = update_auth.post(SERVER_URL, update_auth.REPORT, AGENT_KEY, payload, 3)
+            direct = True
+        else:
+            req = urllib.request.Request(SERVER_URL, data=payload,
+                headers={"Content-Type": "application/json", "X-Agent-Key": AGENT_KEY})
+            with urllib.request.urlopen(req, timeout=3) as response:
+                body = response.read()
+                direct = response.geturl() == SERVER_URL
         try:
-            check_requested(json.loads(body))
+            reply = json.loads(body)
+            check_requested(reply)
+            # A TLS terminator may leave the dashboard seeing only HTTP.
+            if direct and https and isinstance(reply, dict) and reply.get("sign_reports") is True:
+                _sign_https_reports = True
+                return True
+            if direct and isinstance(reply, dict) and reply.get("software_update"):
+                receipt = update_auth.job_token(AGENT_KEY, proof) if signed else None
+                software_updates.dispatch(SERVER_URL, reply["software_update"], receipt)
         except ValueError:
             pass
         return True
@@ -1640,6 +1657,7 @@ def main():
         print("Set it in the agent environment file, or re-run the install script.")
         return
 
+    software_updates.revision()
     state.is_vm, reason = resolve_is_vm()
 
     print(f"Starting Enhanced Home Lab Dashboard Agent...")
