@@ -38,11 +38,12 @@ Design each one before building it. How to add a kind of tile: the top of `front
 ## Next: a new agent
 
 A compiled agent (Rust) that discovers the hardware, reports what it found and collects only what the dashboard
-turns on, with remote polling of management controllers, a NAS and UPSes. Plan and open decisions:
-`docs/AGENT_PLAN.md`.
+turns on, plus a separate poller for devices that cannot run an agent (a NAS, UPS cards). It will live in its
+own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/AGENT_PLAN.md`.
 
-- [ ] Phase 0: record versions and layout of the test machines (an HPE iLO server, a Synology NAS, a Pi, a Windows
-      PC) and capture test fixtures from them. iLO and Synology come first.
+- [ ] Phase 0: record versions and layout of the test machines (an HPE ProLiant, a Synology NAS, a Pi, a Windows
+      PC) and capture test fixtures from them. The ProLiant (read from the inside, iLO sensors in-band) and the
+      Synology come first.
 - [ ] Phase 1: the sensor model, new agent endpoints, enrolment and the Agents page in Settings.
 - [ ] A detailed Network page (per-interface figures, errors, latency, connections).
 

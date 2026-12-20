@@ -28,8 +28,8 @@ coverage, distribution and control.
 1. **Discover.** After install, walk the machine and list every sensor, device and counter it can read.
 2. **Wait.** Report what it found and do nothing else until the dashboard says what to collect.
 3. **Collect what it is told, at the interval it is told.** Nothing more, nothing fixed in code.
-4. **Poll things that cannot run an agent.** Management controllers, UPS network cards, switches and NAS
-   boxes are read over the network by a nearby agent.
+4. **Stay local.** An agent reads the machine it is installed on and nothing else. It never goes looking for
+   other machines. Devices that cannot run an agent are read by a separate poller program (section 5).
 5. **Keep working when the dashboard is away,** and send what it missed afterwards.
 6. **Be small and safe.** One static file per platform, no runtime, no inbound ports, least privilege.
 
@@ -46,13 +46,15 @@ Honest limits: Rust does not make logic errors or slow leaks (a cache that only 
 corruption. It is slower to write than Go, and its hardware crates are fewer. The design below keeps each
 collector small and separate so one awkward driver does not hold up the rest.
 
-The agent lives in its own repository, in the maintainer's GitHub, linked from here, so that anyone can use it
-without the dashboard and the dashboard does not carry its build. Crate layout (a Cargo workspace), so the core
+The agent lives in its own repository, `wyrmwatch-agent`, in the maintainer's GitHub, linked from here, so that
+anyone can use it without the dashboard and the dashboard does not carry its build. It is licensed under
+Apache-2.0. Crate layout (a Cargo workspace), so the core
 can be reused outside this project:
 
 - `core`: the sensor model, scheduler, buffer, transport, configuration and self-update. No hardware code.
-- `collectors/*`: one crate per source (`hwmon`, `smart`, `net`, `docker`, `ipmi`, `redfish`, `snmp`, `ups`, ...).
-- `agent`: the binary that wires them together; `simulator`: a fake agent for testing the server and pages.
+- `collectors/*`: one crate per source (`hwmon`, `smart`, `net`, `docker`, `ipmi` (in-band only), `ups`, ...).
+- `agent`: the binary that wires them together; `poller`: the second binary, for devices that cannot run an
+  agent (section 5); `simulator`: a fake agent for testing the server and pages.
   The protocol description and its test fixtures live here too. This repository keeps a small simulator of its
   own for the dashboard's tests.
 
@@ -93,6 +95,7 @@ Local sources, read by the agent on the machine. Linux first; Windows and Pi fol
 |---|---|
 | CPU, memory, load, uptime | `/proc`, `/sys`, cpufreq; Windows performance counters |
 | Temperatures, fans, voltages, currents, power | `hwmon`, thermal zones, `powercap`/RAPL; Windows via sensor APIs where the machine allows |
+| Server management controller, from inside | the IPMI device (`/dev/ipmi0`): temperature probes, fans, power supplies, power draw, event log; the iLO driver (`hpilo`) on HPE; `acpi_power_meter` |
 | Disks | `/sys/block`, SMART over ATA and NVMe, I/O counters, filesystems and mounts |
 | Storage layers | mdadm, ZFS (pool and ARC), btrfs, LVM; hardware RAID via vendor tools or the BMC |
 | Network | per interface: throughput, packets, errors, drops, link speed and state, MTU; routes; connection counts by state; listening ports; latency and loss to the gateway, the internet and chosen peers; Wi-Fi signal |
@@ -102,22 +105,32 @@ Local sources, read by the agent on the machine. Linux first; Windows and Pi fol
 | Single-board and edge | Raspberry Pi throttling and voltage flags; other ARM boards' sysfs |
 | Platform | pending OS updates and reboot flags (as the classic agent does) |
 
-Remote sources, read over the network by an agent chosen as the **collector** for that network:
+Devices that cannot run an agent are **polled devices**. A second small program, the **poller**, reads them over
+the network and sends what it reads to the dashboard in the same format an agent uses:
 
 | Source | How |
 |---|---|
-| Dell iDRAC, HPE iLO and other BMCs | Redfish over HTTPS (temperatures, fans, PSUs, drives, memory health, logs); IPMI over LAN as the fallback; local IPMI where the machine has it |
-| Synology NAS | SNMP with the Synology MIB (system and disk temperature, fans, power, RAID and disk health, UPS). Better still an agent on the NAS itself (section 8) |
+| Dell iDRAC, HPE iLO and other BMCs, over the network | IPMI over LAN or Redfish over HTTPS. Not needed when the agent runs on the machine itself (above); for machines that cannot, or for a controller whose host has no agent. Low priority. |
+| Synology NAS | SNMP with the Synology MIB (system and disk temperature, fans, power, RAID and disk health, UPS), with nothing installed on the NAS. An agent on the NAS itself follows (section 8) and sees more. |
 | UPS network cards, switches, access points | SNMP |
-| The OpenWrt router | already read by the server; later moved onto the same model |
+| The OpenWrt router | read by the dashboard server today; it may move to the poller later |
 
-A **collector** is an ordinary agent that is also told, in the dashboard, "ask these addresses questions as
-well". It is how a management controller, a UPS card or a switch, which cannot run an agent, gets read. Each
-remote target has a *polled by* setting in the dashboard: an agent on a machine that can reach it, or the
-dashboard server itself. Management controllers are often on their own network, so the server cannot always
-reach them.
+A polled device is set up in Settings (its address and credentials). The poller walks it, lists what it found,
+and the admin ticks what to keep, exactly as for an agent: the same catalogue, the same sensors, the same
+retention, the same tiles.
 
-Remote credentials are secrets. See section 7.
+The poller is separate from the agent on purpose. The agent reads one machine, as root where it must, and
+nothing else. The poller reads other devices, needs no privilege (outgoing SNMP is a plain network request),
+and holds the credentials for them. Each does one job and is small enough to lock down tightly. The poller is
+a Linux service with its own unprivileged user, a read-only filesystem, no access to the rest of the machine
+and a periodic restart, so a fault in it clears itself. It enrols with the dashboard and appears in Settings
+like an agent. One runs beside the dashboard, and another can run on any machine inside a network the
+dashboard cannot reach (a management VLAN, say), which is how such a network is covered.
+
+The dashboard server therefore only stores and organises data, and the pages only read it. The server's own
+probes of apps and the router are unchanged and may move to the poller later.
+
+The credentials a polled device needs are secrets. See section 7.
 
 ## 6. How data moves
 
@@ -142,7 +155,7 @@ Without that the dashboard could not tell "not started" from "broken".
 | agent to dashboard | heartbeat: version, state, config revision, self-health | every 30 s |
 | agent to dashboard | catalogue: every sensor and device found, with a hash | on first run, on change, on request |
 | agent to dashboard | sample batches: `[id, time, value]` grouped by sensor | every 10 to 15 s, each sensor at its own interval |
-| dashboard to agent | configuration: sensors on, interval each, collector jobs (remote targets), secrets sealed for this agent | when it changes; the agent asks for it with its heartbeat |
+| dashboard to agent | configuration: sensors on and the interval for each | when it changes; the agent asks for it with its heartbeat |
 | dashboard to agent | commands: re-scan, pause, check now, update | with the heartbeat reply |
 
 **Transport.** JSON over HTTP(S) POST, compressed, in batches. It is the simplest thing that works through
@@ -189,9 +202,10 @@ until the server side is ready.
 - **Enrolment.** Each agent makes its own key pair at install and presents the public half. An admin approves
   it in the dashboard. After that the shared agent key is not needed, so one stolen key cannot impersonate
   every machine.
-- **Secrets.** BMC, SNMP and UPS credentials are sent to the one agent that needs them, sealed to that agent's
-  key, so they are safe even over plain private HTTP. They are stored encrypted on the dashboard (the router
-  password is stored plainly today).
+- **Credentials go only to the poller.** SNMP and other credentials for polled devices are stored encrypted on
+  the dashboard (the router password is stored plainly today) and sent to the poller that polls that device,
+  and to nothing else. An agent never receives one. Where the poller is not on the dashboard's machine they
+  travel over HTTPS only.
 - **Configuration is signed** by the dashboard and checked by the agent, so a machine in the middle cannot
   change what an agent runs.
 - **Least privilege.** Reading most sensors needs little. Where root is needed (SMART, IPMI) the Linux unit
@@ -202,8 +216,18 @@ until the server side is ready.
   delivered it, including the dashboard. A stolen dashboard cannot then push code to your machines. The key
   should have a passphrase before the first agent release, because whoever holds it can run code as root on
   every agent.
+- **Keys belong to the user.** Agent keys are made at install and can be replaced from the dashboard. The
+  dashboard's configuration-signing key is the owner's, and nothing is sent to anyone else. Signing proves who
+  sent a message; it does not hide it, so confidentiality over an untrusted network comes from HTTPS.
 - **Collectors run no command from the dashboard.** The dashboard picks from a fixed list of what the agent can
   read; it cannot send the agent a shell command.
+
+### An agent on the dashboard's own machine
+
+This works over the loopback address (`127.0.0.1`). Traffic on loopback never leaves the machine, so plain
+HTTP there is safe, and it is the same code path as any other agent. Enrolment still needs an admin's
+approval. Optionally the agent can use a local socket instead, which lets the dashboard see that the caller is
+root on the same machine and approve it automatically; any other local program would still need approval.
 
 ## 8. Platforms
 
@@ -213,7 +237,7 @@ until the server side is ready.
 | Raspberry Pi and custom ARM hardware | the `aarch64` and `armv7` builds; board-specific collectors added as needed |
 | Windows | a service; performance counters and WMI; sensors beyond that depend on the hardware and drivers |
 | VPS | the Linux build; small footprint matters most here |
-| Synology | DSM is Linux (x86_64 or ARM, depending on the model). A static binary run as root from the Task Scheduler is the practical route, since DSM 7 packages cannot easily run as root. SNMP from a collector is the fallback and needs no install. |
+| Synology | DSM is Linux (x86_64 or ARM, depending on the model). The poller reads it over SNMP first, which needs SNMP switched on in DSM and nothing installed. An agent on the NAS follows, as a static binary run as root from the Task Scheduler, since DSM 7 packages cannot easily run as root. |
 | Docker host | runs as a normal host agent; container figures come from the socket |
 | macOS | out of scope for now |
 
@@ -232,17 +256,26 @@ Made:
 - **Open to everyone.** Anyone, upstream included, may use and build on it.
 - **Retention:** the defaults in section 6, set in Settings.
 - **Signing:** the existing release key and trusted-signers file, extended to agent releases (section 7).
-- **Collector roles:** a *polled by* setting per remote target (section 5). The default is an agent on the same
-  machine as the thing polled, or on the same network.
-- **Hardware order:** an HPE ProLiant with iLO, then a Synology NAS, then a Raspberry Pi, then Windows and
-  generic Linux PCs. IPMI and the rest near the end (section 10).
+- **Agents stay local.** An agent reads only the machine it is on. Reading other devices over the network
+  (SNMP for the NAS, later IPMI or Redfish) is a separate program, the poller (section 5), which also runs
+  as a locked-down process of its own. The dashboard server stores and organises; the pages read.
+- **Licence: Apache-2.0** for the agent repository. It is as permissive as MIT and adds an explicit patent grant
+  and clear terms for contributions, which suits a project meant to be reused and contributed to.
+- **Repository name: `wyrmwatch-agent`.**
+- **The first agent runs on the ProLiant itself** and reads the machine's hardware from the inside. That
+  includes the iLO's sensors, which the operating system can reach in-band through the IPMI device and the
+  `hpilo` driver, so no network path to the iLO is needed. Polling management controllers over the network is
+  something commercial tools already do; it stays in the design for people who want it and comes late.
+- **Hardware order:** the ProLiant (local sensors, in-band iLO, Smart Array RAID), then a Synology NAS, then a
+  Raspberry Pi, then Windows and generic Linux PCs. Network IPMI, Redfish and the rest near the end
+  (section 10).
 
 Still open:
 
-1. **The licence** for the agent repository. Since it is meant to be used freely, a permissive one is the fit.
-   `MIT OR Apache-2.0` is the usual choice for Rust projects (the Apache half adds a patent grant).
-2. **The name** of the repository.
-3. **Retention** may need tuning once real figures exist.
+1. **Retention** may need tuning once real figures exist.
+2. **The poller's SNMP library.** The `snmp2` crate is the likely choice; it has to be checked against what the
+   Synology and other devices actually answer. SNMP version 3 is preferred over version 2c, whose community
+   string crosses the network in the clear.
 
 ## 10. Phases
 
@@ -251,16 +284,16 @@ Nothing here is scheduled.
 
 | # | Phase | Result | Size |
 |---|---|---|---|
-| 0 | **Inventory.** The test machines are known (a Windows PC, a Raspberry Pi, a Synology NAS, and an HPE ProLiant DL380 Gen9 with iLO 4 running Ubuntu). Still to record for each: firmware and OS versions, CPU architecture, network layout, which management interfaces answer. Capture sample `/sys` and `/proc` trees and iLO and SNMP responses as test fixtures. | A short list per machine and fixtures for tests | S |
-| 1 | **Model and server side.** Sensor model, v2 endpoints, enrolment and approval, storage with the retention above, classic-report adapter, a simulator. Settings gets the Agents page. | The dashboard can enrol and configure a fake agent, and shows classic agents through the same model | L |
+| 0 | **Inventory.** The test machines are known (a Windows PC, a Raspberry Pi, a Synology NAS, and an HPE ProLiant DL380 Gen9 with iLO 4 running Ubuntu, which will run the first agent). The ProLiant exposes the IPMI device, the `hpilo` driver, a Smart Array controller, two CPU packages, two sets of network ports and an Intel GPU. Still to record for each: firmware and OS versions, CPU architecture, network layout. Capture sample `/sys` and `/proc` trees and iLO and SNMP responses as test fixtures. | A short list per machine and fixtures for tests | S |
+| 1 | **Model and server side.** Sensor model, v2 endpoints, enrolment and approval, storage with the retention above, classic-report adapter, polled devices (their configuration and storage), a simulator. Settings gets the Agents page. | The dashboard can enrol and configure a fake agent, and shows classic agents through the same model | L |
 | 2 | **Agent core**, Linux `x86_64` first. `core` crate, discovery to catalogue, configuration, scheduler, buffer, transport, service unit. Basic collectors (CPU, memory, disks, network totals, `hwmon`). Installed by hand until phase 6. | A real agent that enrols, waits, is configured and runs on the ProLiant | L |
-| 3 | **iLO.** Redfish against iLO 4: temperatures, fans, power supplies and draw, drives, memory and processor health, logs. Credentials for a read-only iLO user, sealed to the collector. Checked against the actual firmware: iLO 4 supports Redfish only from firmware 2.30, and some data sits in HPE's own extension. | The ProLiant's hardware health in the dashboard | M |
-| 4 | **Synology.** SNMP with the Synology MIB from a collector (needs no install), then an agent on the NAS as a static binary for what SNMP does not give. Temperatures, fans, power, volumes and RAID, disk health, UPS. | The NAS in the dashboard | M |
+| 3 | **The ProLiant, from inside.** Both CPU packages (`coretemp`), the iLO's sensors through in-band IPMI (temperatures, fans, power supplies, power draw), the Smart Array controller and its drives (`ssacli`, SMART), NIC temperatures, the Intel GPU, RAPL energy. Needs root for the IPMI device, so the service unit grants exactly that. | The ProLiant's hardware health in the dashboard | M |
+| 4 | **Synology.** The poller (a second binary on the same `core`) reads the NAS over SNMP with the Synology MIB (the NAS needs only SNMP switched on), then an agent on the NAS as a static binary for what SNMP does not give. Temperatures, fans, power, volumes and RAID, disk health, UPS. | The NAS in the dashboard | M |
 | 5 | **Network detail.** Per-interface counters, errors, link state, latency and loss, connections; the Network page uses them. | The page the roadmap asks for | M |
 | 6 | **Release pipeline.** Cross-compiled builds from CI, signed by hand with the release key, installers, update flow with verification and rollback. | One command installs or updates the agent; agents refuse anything unsigned | M |
 | 7 | **Raspberry Pi.** The `aarch64` and `armv7` builds, Pi-specific sensors (throttling, voltage). | A Pi that reports like any other node | S |
 | 8 | **Parity and PCs.** Windows service and generic Linux PCs; Docker, GPU, Tailscale (local socket, not the command), power, pending updates, VPN leak checks, systemd units, so the classic agent can retire. | Run both on one machine and compare | L |
-| 9 | **The rest**, as wanted: IPMI, UPSes (NUT, apcupsd, SNMP cards), ZFS, mdadm and hardware RAID, accelerators. Then **retire the classic agent** after a release or two with both running. | Each source with fixtures and tests | L |
+| 9 | **The rest**, as wanted: IPMI and Redfish over the network, UPSes (NUT, apcupsd, SNMP cards), ZFS, mdadm and other RAID, accelerators. Then **retire the classic agent** after a release or two with both running. | Each source with fixtures and tests | L |
 
 Phases 1 and 5 need no Rust. The server and the Network page can be built against the simulator first, and a
 classic agent can be given a few extra network figures sooner if the page is wanted before the new agent.
