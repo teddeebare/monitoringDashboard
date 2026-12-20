@@ -2,7 +2,12 @@
 
 A homelab monitoring dashboard: FastAPI and SQLite in `backend/`, plain ES modules with no build step in
 `frontend/`, a push agent in `agent/`. It is a fork of `mhaziq007/monitoringDashboard`. `ROADMAP.md` lists
-what this fork is for and what comes next.
+what this fork is for and what comes next. The new Rust agent and SNMP poller are two sibling repositories,
+`wyrmwatch-agent` and `wyrmwatch-snmpagent`; `docs/AGENT_PLAN.md` is the plan. A new machine is set up from
+`docs/DEV_SETUP.md`. The details that cannot be public (server names and addresses, where keys live) are in the
+maintainer's own private repository, cloned beside this one as `homelab`: read its `CLAUDE.md` and
+`PRIVATE-INFO.md` before any task that touches a server, and never copy from it into this repository. Its
+`wyrmwatch/scan-public.sh` checks the public repositories for anything private; run it before a push.
 
 ## This repository is public
 

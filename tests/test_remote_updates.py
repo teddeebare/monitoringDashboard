@@ -338,7 +338,7 @@ def test_report_to_signed_install(client, repo, monkeypatch):
 
 import update_branch  # noqa: E402
 
-GOOD = ["main", "dev", "glen/additions", "feature/new-tiles", "release-1.2", "v2", "a"]
+GOOD = ["main", "dev", "dev/additions", "feature/new-tiles", "release-1.2", "v2", "a"]
 BAD = ["", "-rf", "--upload-pack=x", "a..b", "a b", "a;b", "a/", "a.", "/a", ".hidden", "a/.b", "a.lock",
        "a/b.lock", "a//b", "x" * 101, "a@{1}", "a~1", "a:b", "a\nb", None, 7]
 
