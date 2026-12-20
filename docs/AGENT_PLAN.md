@@ -53,10 +53,14 @@ can be reused outside this project:
 
 - `core`: the sensor model, scheduler, buffer, transport, configuration and self-update. No hardware code.
 - `collectors/*`: one crate per source (`hwmon`, `smart`, `net`, `docker`, `ipmi` (in-band only), `ups`, ...).
-- `agent`: the binary that wires them together; `poller`: the second binary, for devices that cannot run an
-  agent (section 5); `simulator`: a fake agent for testing the server and pages.
+- `agent`: the binary that wires them together; `simulator`: a fake agent for testing the server and pages.
   The protocol description and its test fixtures live here too. This repository keeps a small simulator of its
   own for the dashboard's tests.
+
+The poller (section 5) is its own repository, `wyrmwatch-snmpagent`, which depends on `wyrmwatch-core` so that
+both speak the same format. The repositories are
+[wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent) and
+[wyrmwatch-snmpagent](https://github.com/teddeebare/wyrmwatch-snmpagent).
 
 ## 4. The data model
 
@@ -261,7 +265,7 @@ Made:
   as a locked-down process of its own. The dashboard server stores and organises; the pages read.
 - **Licence: Apache-2.0** for the agent repository. It is as permissive as MIT and adds an explicit patent grant
   and clear terms for contributions, which suits a project meant to be reused and contributed to.
-- **Repository name: `wyrmwatch-agent`.**
+- **Repositories: `wyrmwatch-agent`** (the agent and the shared core) **and `wyrmwatch-snmpagent`** (the poller).
 - **The first agent runs on the ProLiant itself** and reads the machine's hardware from the inside. That
   includes the iLO's sensors, which the operating system can reach in-band through the IPMI device and the
   `hpilo` driver, so no network path to the iLO is needed. Polling management controllers over the network is
@@ -288,7 +292,7 @@ Nothing here is scheduled.
 | 1 | **Model and server side.** Sensor model, v2 endpoints, enrolment and approval, storage with the retention above, classic-report adapter, polled devices (their configuration and storage), a simulator. Settings gets the Agents page. | The dashboard can enrol and configure a fake agent, and shows classic agents through the same model | L |
 | 2 | **Agent core**, Linux `x86_64` first. `core` crate, discovery to catalogue, configuration, scheduler, buffer, transport, service unit. Basic collectors (CPU, memory, disks, network totals, `hwmon`). Installed by hand until phase 6. | A real agent that enrols, waits, is configured and runs on the ProLiant | L |
 | 3 | **The ProLiant, from inside.** Both CPU packages (`coretemp`), the iLO's sensors through in-band IPMI (temperatures, fans, power supplies, power draw), the Smart Array controller and its drives (`ssacli`, SMART), NIC temperatures, the Intel GPU, RAPL energy. Needs root for the IPMI device, so the service unit grants exactly that. | The ProLiant's hardware health in the dashboard | M |
-| 4 | **Synology.** The poller (a second binary on the same `core`) reads the NAS over SNMP with the Synology MIB (the NAS needs only SNMP switched on), then an agent on the NAS as a static binary for what SNMP does not give. Temperatures, fans, power, volumes and RAID, disk health, UPS. | The NAS in the dashboard | M |
+| 4 | **Synology.** The poller (`wyrmwatch-snmpagent`, built on the same `core`) reads the NAS over SNMP with the Synology MIB (the NAS needs only SNMP switched on), then an agent on the NAS as a static binary for what SNMP does not give. Temperatures, fans, power, volumes and RAID, disk health, UPS. | The NAS in the dashboard | M |
 | 5 | **Network detail.** Per-interface counters, errors, link state, latency and loss, connections; the Network page uses them. | The page the roadmap asks for | M |
 | 6 | **Release pipeline.** Cross-compiled builds from CI, signed by hand with the release key, installers, update flow with verification and rollback. | One command installs or updates the agent; agents refuse anything unsigned | M |
 | 7 | **Raspberry Pi.** The `aarch64` and `armv7` builds, Pi-specific sensors (throttling, voltage). | A Pi that reports like any other node | S |
