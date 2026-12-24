@@ -12,8 +12,8 @@ those machines. It falls short for a home lab that is not uniform:
   the server and the pages.
 - **The network is one number.** The agent reports total bytes in and out for the machine. There are no
   per-interface figures, no errors or drops, no link state, no latency or loss, no connections.
-- **Commercial hardware is out of reach.** Dell iDRAC, HPE iLO and IPMI sensors, hardware RAID, SMART,
-  UPSes and a Synology NAS are not read.
+- **Commercial hardware is out of reach.** Dell iDRAC, HPE iLO and IPMI sensors, hardware RAID, UPSes
+  and a Synology NAS are not read, and drives only through `smartctl`.
 - **It needs Python and a virtual environment on every node.** That is awkward on Windows, a small VPS, a Pi
   or an appliance.
 - **Everything runs as soon as it is installed.** There is no way to choose what an agent collects.
@@ -201,6 +201,8 @@ every classic agent keeps working untouched. The server converts a classic repor
 use one model, and Settings shows each machine's agent type. A setting to accept new-protocol agents is off
 until the server side is ready.
 
+The classic agent's paths are kept for good, not only until the new agent catches up (section 9).
+
 ## 7. Security
 
 - **Enrolment.** Each agent makes its own key pair at install and presents the public half. An admin approves
@@ -255,6 +257,13 @@ fails. It appears in the same Settings page as the classic agent's updates.
 
 Made:
 
+- **Hardware monitoring comes first**, ahead of the other phases.
+- **The classic agent's paths stay.** `/api/report` remains supported beside the new protocol, and the classic
+  agent is not retired. Other people can then write their own agents, against either one, so both are public
+  contracts: each needs a written description and a way to change without breaking an agent someone else wrote.
+- **Our own collection code is deliberately self-contained**, although its source is open: clean, minimal code
+  written to read as much detail as possible, as accurately as possible. Others extend the system by writing an
+  agent against the protocol, not by plugging code into ours.
 - **Its own repository** for the agent only, in the maintainer's GitHub and linked both ways with this one.
   The dashboard side stays in this repository; the protocol is described in the agent repository.
 - **Open to everyone.** Anyone, upstream included, may use and build on it.
@@ -296,8 +305,8 @@ Nothing here is scheduled.
 | 5 | **Network detail.** Per-interface counters, errors, link state, latency and loss, connections; the Network page uses them. | The page the roadmap asks for | M |
 | 6 | **Release pipeline.** Cross-compiled builds from CI, signed by hand with the release key, installers, update flow with verification and rollback. | One command installs or updates the agent; agents refuse anything unsigned | M |
 | 7 | **Raspberry Pi.** The `aarch64` and `armv7` builds, Pi-specific sensors (throttling, voltage). | A Pi that reports like any other node | S |
-| 8 | **Parity and PCs.** Windows service and generic Linux PCs; Docker, GPU, Tailscale (local socket, not the command), power, pending updates, VPN leak checks, systemd units, so the classic agent can retire. | Run both on one machine and compare | L |
-| 9 | **The rest**, as wanted: IPMI and Redfish over the network, UPSes (NUT, apcupsd, SNMP cards), ZFS, mdadm and other RAID, accelerators. Then **retire the classic agent** after a release or two with both running. | Each source with fixtures and tests | L |
+| 8 | **Parity and PCs.** Windows service and generic Linux PCs; Docker, GPU, Tailscale (local socket, not the command), power, pending updates, VPN leak checks, systemd units, so the new agent can do everything the classic one does. | Run both on one machine and compare | L |
+| 9 | **The rest**, as wanted: IPMI and Redfish over the network, UPSes (NUT, apcupsd, SNMP cards), ZFS, mdadm and other RAID, accelerators. | Each source with fixtures and tests | L |
 
 Phases 1 and 5 need no Rust. The server and the Network page can be built against the simulator first, and a
 classic agent can be given a few extra network figures sooner if the page is wanted before the new agent.
