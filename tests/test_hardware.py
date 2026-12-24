@@ -87,6 +87,22 @@ def test_no_disks_at_all_is_a_failed_read_not_missing_mounts():
     assert items(learned(), node(mounts=())) == []
 
 
+def test_a_zfs_snapshot_that_goes_away_is_not_a_missing_mount():
+    device = node()
+    device["disks"].append({"mount": "/mnt/snapshot", "device": "tank/media@nightly", "total": 100 * GB})
+    inv = learned(device)                               # seen on two days
+    assert items(inv, node()) == []
+    assert items(inv, node(mounts=("/",))) == ["mount:/mnt/media"]   # a real disk still counts
+
+
+def test_a_snapshot_learned_earlier_stops_alerting_and_is_not_listed():
+    inv = learned()
+    inv.items["griffin"]["mount:/mnt/snapshot"] = {
+        "value": 100 * GB, "label": "tank/media@nightly", "expected": None, "first": T0, "last": T0 + 2 * DAY}
+    assert items(inv, node()) == []
+    assert [m["mount"] for m in inv.view("griffin", node())["mounts"]] == ["/", "/mnt/media"]
+
+
 def test_accepting_takes_the_machine_as_it_is():
     inv = learned()
     now = node(mem=8, threads=8, gpu=None, mounts=("/",))

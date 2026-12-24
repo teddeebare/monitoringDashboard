@@ -12,7 +12,8 @@ Learning, with nothing to set up:
   threads  the most logical CPUs it has reported.
   GPU      watched once it has been reported for an hour.
   mounts   each watched once it has been reported for a day, so a USB stick
-           plugged in for an afternoon is not.
+           plugged in for an afternoon is not. ZFS snapshots are left out: a
+           nightly backup mounts one for a few minutes.
 
 "Accept" takes the machine as it is now (a stick removed on purpose, a disk
 retired). An expected memory size can be set for a machine that was already
@@ -65,6 +66,11 @@ def _mounts(device: dict) -> Dict[str, dict]:
         if isinstance(mount, str) and mount:
             out[mount[:200]] = disk
     return out
+
+
+def _is_snapshot(device) -> bool:
+    """Whether a mount's device is a ZFS snapshot (pool/dataset@name)."""
+    return "@" in str(device or "")
 
 
 class Inventory:
@@ -131,6 +137,8 @@ class Inventory:
         if gpu:
             self._seen(host, "gpu", now, None, gpu)
         for mount, disk in _mounts(device).items():
+            if _is_snapshot(disk.get("device")):
+                continue
             total = disk.get("total")
             self._seen(host, f"mount:{mount}", now,
                        float(total) if isinstance(total, (int, float)) else None, str(disk.get("device") or "")[:120])
@@ -176,6 +184,8 @@ class Inventory:
         if mounts:   # none at all: the agent could not read them this time
             for item, record in items.items():
                 if not item.startswith("mount:") or record["last"] - record["first"] < MOUNT_WATCH_AFTER:
+                    continue
+                if _is_snapshot(record["label"]):   # saved before snapshots were left out
                     continue
                 mount = item[len("mount:"):]
                 if mount not in mounts:
@@ -229,7 +239,7 @@ class Inventory:
         present = _mounts(device)
         mounts = []
         for item, record in sorted(items.items()):
-            if item.startswith("mount:"):
+            if item.startswith("mount:") and not _is_snapshot(record["label"]):
                 mount = item[len("mount:"):]
                 mounts.append({"mount": mount, "device": record["label"], "size": record["value"],
                                "watched": record["last"] - record["first"] >= MOUNT_WATCH_AFTER,
