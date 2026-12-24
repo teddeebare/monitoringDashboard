@@ -177,6 +177,9 @@ async def report_metrics(data: dict, request: Request, x_agent_key: str = Header
         await main.note_oom_kills(hostname, data["oom_kills"], data.get("docker_containers") or [], current_time)
 
     data["last_seen"] = current_time
+    previous_revision = (main.devices.get(hostname, {}).get("software_update") or {}).get("revision")
+    # Kept by drives.py, not in the live state every browser is sent.
+    main.drive_health.observe(hostname, data.pop("drives", None), data.pop("drive_check", None), current_time)
     main.devices[hostname] = data
     main.hardware.observe(hostname, data, current_time)
     
@@ -190,7 +193,7 @@ async def report_metrics(data: dict, request: Request, x_agent_key: str = Header
     if info and info.get("secure") and hostname != main.api_updater.SERVER and on_new_key:
         try:
             receipt = lan_auth.wire.job_token(key, proof) if signed else None
-            job = await asyncio.to_thread(main.api_updater.take, hostname, receipt)
+            job = await asyncio.to_thread(main.api_updater.take, hostname, receipt, previous_revision)
             if job:
                 reply["software_update"] = job
         except sqlite3.Error:
@@ -213,6 +216,10 @@ async def forget_device(hostname: str, current_user: str = Depends(main.require_
         raise HTTPException(status_code=404, detail="Unknown device")
     main.old_key_hosts.discard(hostname)
     main.hardware.forget(hostname)
+    main.drive_health.forget(hostname)
+    for key, alert in list(main.alert_engine.active.items()):
+        if key.startswith("drive:") and alert.get("host") == hostname:
+            await main.handle_alert_events(main.alert_engine.dismiss(time.time(), key, "node removed"))
     await asyncio.to_thread(main.hardware.save, main.DB_PATH)
     await main.persist_devices_snapshot()
 
@@ -220,6 +227,7 @@ async def forget_device(hostname: str, current_user: str = Depends(main.require_
         conn = sqlite3.connect(main.DB_PATH)
         with conn:
             conn.execute("DELETE FROM node_log WHERE hostname = ?", (hostname,))
+            conn.execute("DELETE FROM drive_log WHERE hostname = ?", (hostname,))
         conn.close()
     await asyncio.to_thread(drop_history)
     await main.broadcast("removed", {"hostname": hostname})

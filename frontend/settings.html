@@ -74,7 +74,6 @@
             <a href="#heartbeat">Heartbeat</a>
             <p class="settings-nav__group">Integrations</p>
             <a href="#crowdsec">CrowdSec</a>
-            <a href="#scrutiny">Scrutiny</a>
             <a href="#immich">Immich</a>
             <a href="#plex">Plex</a>
             <a href="#jellyfin">Jellyfin</a>
@@ -340,7 +339,7 @@
                 </header>
                 <div class="set__body">
                 <ol class="channel__steps">
-                    <li>On the server running CrowdSec, run <code>sudo cscli bouncers add homelab-dashboard</code> and copy the key it prints.</li>
+                    <li>On the server running CrowdSec, run <code>sudo cscli bouncers add wyrmwatch</code> and copy the key it prints.</li>
                     <li>Paste it below. If CrowdSec runs on this dashboard's server, the URL is usually
                         <code>http://127.0.0.1:8080</code> (<code>sudo cscli config show --key Config.API.Server.ListenURI</code>
                         shows its port). If it runs on another machine, use that machine's LAN or Tailscale address,
@@ -376,37 +375,6 @@
                 </div>
                 </div>
             </form>
-
-            <section class="set" aria-labelledby="scrutiny">
-                <header class="set__head">
-                    <h2 class="set__title" id="scrutiny">Scrutiny</h2>
-                    <p class="set__sub">Each drive's SMART verdict, read every 10 minutes and shown under Alerts. A failing drive raises an alert.</p>
-                </header>
-                <div class="set__body">
-                <form class="set__form" id="scrutiny-form" autocomplete="off">
-                    <ol class="channel__steps">
-                        <li>Enter the address you open Scrutiny's web page at, e.g. <code>http://192.168.0.105:8080</code>. The dashboard only reads its summary.</li>
-                        <li>So each drive shows under its node, give every collector that node's hostname:
-                            <code>scrutiny-collector-metrics run --host-id &lt;hostname&gt;</code>
-                            (in Docker, <code>COLLECTOR_HOST_ID=&lt;hostname&gt;</code>). Drives without one are listed here only.</li>
-                    </ol>
-                    <label class="check">
-                        <input type="checkbox" id="scrutiny-enabled">
-                        <span>Read drive health from Scrutiny</span>
-                    </label>
-                    <div class="field">
-                        <label for="scrutiny-url">Scrutiny URL</label>
-                        <input type="url" id="scrutiny-url" placeholder="http://192.168.0.105:8080">
-                        <p class="field__hint">You are also alerted if Scrutiny stops answering for 30 minutes.</p>
-                    </div>
-                    <p class="settings__status" id="scrutiny-form-status" hidden></p>
-                    <div class="cs-form-actions">
-                        <button type="button" class="btn btn--quiet" id="scrutiny-test">Test the connection</button>
-                        <button type="submit" class="btn">Save</button>
-                    </div>
-                </form>
-                </div>
-            </section>
 
             <section class="set" aria-labelledby="immich">
                 <header class="set__head">

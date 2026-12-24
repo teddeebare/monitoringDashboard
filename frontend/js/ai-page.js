@@ -3,23 +3,24 @@
    from the live stream (gpu.js) and the models Ollama has loaded.
    Server: backend/api_ai.py (omniroute.py, openwebui.py, ollama.py). */
 
-import { ensureAuthenticated } from './auth.js';
+import { hasPanel } from './capabilities.js';
 import { mountShell } from './shell.js';
 import { connectStream } from './stream.js';
 import { getJson } from './api.js';
 import { ago, bytes, esc } from './format.js';
 import { isAdmin } from './role.js';
-import { mountStar } from './tailnet-graph.js';
-import { GPU_CHART, GPU_LEGEND, gpuBody, gpuSlowdown, gpuVersions, refreshDetails } from './gpu.js';
-import { createTrendChart } from './charts.js';
-import { setModels, startChat } from './chat.js';
+import { mountSummary, summaryCard } from './app-summary.js';
+
+let mountStar, setModels;
+let gpu, createTrendChart;
 
 const $ = (id) => document.getElementById(id);
 const n = (value) => Number(value).toLocaleString();
 const plural = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
-const fact = (html, tone = '') => `<span class="qb__fact"${tone ? ` data-tone="${tone}"` : ''}>${html}</span>`;
 const OFFLINE_AFTER = 180;
 const loaded = { omni: false, owui: false, ollama: false, gpu: false };
+const summary = mountSummary($('ai-summary'), ['omni', 'gpu', 'models']);
+const views = [...$('ai-views').querySelectorAll('a')];
 
 /** 42300 -> "42.3K". */
 function compact(value) {
@@ -48,10 +49,19 @@ function openLink(id, url) {
     if (url) link.href = url;
 }
 
-/** Nothing connected and no GPU: say where to start. */
-function showEmpty() {
-    if (!Object.values(loaded).every(Boolean)) return;
-    $('ai-empty').hidden = !['omni-block', 'chat-block', 'gpu-block'].every((id) => $(id).hidden);
+// Keep panels mounted so switching views preserves the conversation and charts.
+function updateViews() {
+    const available = views.filter(link => !$(link.hash.slice(1)).hidden);
+    const current = available.find(link => link.hash === location.hash) || available[0];
+    for (const link of views) {
+        const panel = $(link.hash.slice(1));
+        link.hidden = panel.hidden;
+        panel.classList.toggle('inactive-view', link !== current);
+        if (link === current) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+    $('ai-views').hidden = available.length < 2;
+    $('ai-empty').hidden = !!current || !Object.values(loaded).every(Boolean);
 }
 
 // --- OmniRoute -----------------------------------------------------------------------
@@ -122,14 +132,16 @@ function renderMap(providers, now) {
     mountStar(root);
 }
 
-function renderRequests(data, now) {
+let requests = [];
+let requestTime = 0;
+function renderRequests() {
     const el = $('omni-requests');
-    $('omni-requests-part').hidden = !data.names;
-    $('omni-names').hidden = data.names;
-    if (!data.names) return;
-    const rows = data.requests || [];
+    const filter = $('request-filter').value;
+    const rows = requests.filter(r => !filter || r.state === filter);
+    const now = requestTime;
     if (!rows.length) {
-        el.innerHTML = '<p class="field__hint">No requests yet.</p>';
+        el.innerHTML = filter ? '<p class="field__hint">No requests match this status.</p>'
+            : '<p class="field__hint">No requests yet.</p>';
         return;
     }
     el.innerHTML = `
@@ -175,7 +187,9 @@ function renderUsage(usage) {
     const peak = Math.max(1, ...days.map((d) => d.tokens));
     const colour = (i) => `var(${MODEL_COLORS[i % MODEL_COLORS.length]})`;
     $('omni-usage').setAttribute('aria-label', `Tokens per day for the last ${days.length} days`);
-    $('omni-usage').innerHTML = days.map((d, i) => {
+    const chart = $('omni-usage');
+    const selectedDate = chart.querySelector('.is-current')?.dataset.date;
+    const bars = days.map((d, i) => {
         const parts = [...usage.models.map((m, k) => [m, d.models[m] || 0, colour(k)]), ['Other', d.other, 'var(--fg-faint)']]
             .filter(([, v]) => v > 0);
         const when = new Date(`${d.date}T12:00:00`);
@@ -183,15 +197,30 @@ function renderUsage(usage) {
             + `${compact(d.tokens)} tokens, ${n(d.requests)} request${d.requests === 1 ? '' : 's'}`,
         ...parts.map(([m, v]) => `${m}: ${compact(v)}`)].join('\n');
         return `
-            <div class="ai-usage__day" title="${esc(title)}">
-                <div class="ai-usage__bar" style="height:${(d.tokens / peak) * 100}%">${parts.map(([, v, c]) =>
-                    `<i style="flex:${v};background:${c}"></i>`).join('')}</div>
+            <button type="button" class="ai-usage__day" data-date="${esc(d.date)}" title="${esc(title)}" aria-label="${esc(title)}">
+                <span class="ai-usage__bar" style="height:${(d.tokens / peak) * 100}%">${parts.map(([, v, c]) =>
+                    `<i style="flex:${v};background:${c}"></i>`).join('')}</span>
                 <span class="ai-usage__date">${(days.length - 1 - i) % 2 ? '' : when.getDate()}</span>
-            </div>`;
+            </button>`;
     }).join('');
+    if (chart.dataset.rendered !== bars) {
+        const focused = chart.contains(document.activeElement);
+        chart.dataset.rendered = bars;
+        chart.innerHTML = bars;
+        const day = [...chart.children].find(el => el.dataset.date === selectedDate) || chart.lastElementChild;
+        showUsageDay(day);
+        if (focused) day.focus({ preventScroll: true });
+    }
     $('omni-usage-legend').innerHTML = [...usage.models.map((m, k) => [m, colour(k)]), ['Other', 'var(--fg-faint)']]
         .filter(([m]) => m !== 'Other' || days.some((d) => d.other > 0))
         .map(([m, c]) => `<li><i style="background:${c}"></i>${esc(m)}</li>`).join('');
+}
+
+function showUsageDay(day) {
+    if (!day) return;
+    $('omni-usage').querySelector('.is-current')?.classList.remove('is-current');
+    day.classList.add('is-current');
+    $('usage-detail').textContent = day.title.split('\n').join(' · ');
 }
 
 function untilText(seconds) {
@@ -242,8 +271,8 @@ async function loadOmni() {
         loaded.omni = true;
     }
     $('omni-block').hidden = !data.status.configured;
-    showEmpty();
-    if (!data.status.configured) return;
+    updateViews();
+    if (!data.status.configured) return summary('omni', '');
     openLink('omni-open', data.url);
     const now = data.now;
     const providers = data.providers || [];
@@ -253,18 +282,28 @@ async function loadOmni() {
         `${plural(providers.length, 'provider')}${failing ? ` · ${failing} failing` : ''}`,
         failing ? 'warn' : 'ok', Boolean(data.providers));
     const inFlight = (data.requests || []).filter((r) => r.state === 'active').length;
-    $('omni-strip').innerHTML = data.providers ? [
-        fact(`<b>${count('active')}</b> active now`, count('active') ? 'ok' : ''),
-        fact(`<b>${count('recent')}</b> used in the last hour`),
-        fact(`<b>${count('idle')}</b> idle`),
-        failing ? fact(`<b>${failing}</b> failing`, 'crit') : '',
-        data.names ? fact(`<b>${inFlight}</b> request${inFlight === 1 ? '' : 's'} in flight`) : '',
-    ].join('') : '';
-    $('omni-strip').hidden = !data.providers;
-    if (data.providers) {
-        renderMap(providers, now);
-        renderRequests(data, now);
-    }
+    const days = data.usage?.days || [];
+    const period = plural(days.length, 'day');
+    summary('omni', [
+        summaryCard('route', 'Providers', data.providers ? providers.length : null,
+            failing ? `${failing} failing` : `${count('active')} active now`, failing ? 'warn' : ''),
+        summaryCard('arrow-right-arrow-left', 'Requests',
+            days.length ? n(days.reduce((sum, day) => sum + day.requests, 0)) : null,
+            days.length ? `Last ${period}` : 'No usage data'),
+        summaryCard('layer-group', 'Tokens', days.length ? compact(days.reduce((sum, day) => sum + day.tokens, 0)) : null,
+            days.length ? `Last ${period}` : 'No usage data'),
+        data.names ? summaryCard('bolt', 'In flight', inFlight, 'Live requests', inFlight ? 'ok' : '') : '',
+    ].join(''));
+    $('omni-strip').innerHTML = ['active', 'recent', 'error', 'idle']
+        .map(state => `<li data-state="${state}">${count(state)} ${state === 'error' ? 'failing' : state}</li>`)
+        .join('');
+    $('omni-map').closest('.app-box__part').hidden = !data.providers;
+    if (data.providers) renderMap(providers, now);
+    $('omni-requests-part').hidden = !data.names || !data.providers;
+    $('omni-names').hidden = data.names;
+    requests = data.names ? data.requests || [] : [];
+    requestTime = now;
+    renderRequests();
     renderUsage(data.usage);
     renderQuotas(data.quotas, now);
     $('omni-more').hidden = $('omni-usage-part').hidden && $('omni-quotas-part').hidden;
@@ -283,7 +322,7 @@ async function loadOwui() {
         loaded.owui = true;
     }
     $('chat-block').hidden = !data.status.configured;
-    showEmpty();
+    updateViews();
     if (!data.status.configured) return;
     openLink('chat-open', data.url);
     headline($('chat-status'), data.status, 'Open WebUI',
@@ -308,6 +347,7 @@ function seen(device) {
 }
 
 const gpuCards = new Map();      // hostname -> { el, chart }
+let historyTimer;
 const GPU_HISTORY_EVERY = 5 * 60000;
 
 function gpuCard(hostname) {
@@ -321,12 +361,12 @@ function gpuCard(hostname) {
         <p class="backup__status" data-tone="warn" data-r="offline" hidden></p>
         <div data-r="body"></div>
         <div class="mini ai-gpu__history">
-            <div class="mini__label">Last 24 hours ${GPU_LEGEND}</div>
+            <div class="mini__label">Last 24 hours ${gpu.GPU_LEGEND}</div>
             <div class="trend__body mini__body">
                 <canvas class="trend__canvas"></canvas><div class="trend__tip"></div>
             </div>
         </div>`;
-    const chart = createTrendChart(el.querySelector('canvas'), el.querySelector('.trend__tip'), GPU_CHART);
+    const chart = createTrendChart(el.querySelector('canvas'), el.querySelector('.trend__tip'), gpu.GPU_CHART);
     const card = { el, chart };
     gpuCards.set(hostname, card);
     loadGpuHistory(hostname);
@@ -342,7 +382,16 @@ async function loadGpuHistory(hostname) {
     }
 }
 
-function renderGpus() {
+async function renderGpus() {
+    if (gpuNodes.size && !gpu) {
+        [gpu, { createTrendChart }] = await Promise.all([import('./gpu.js'), import('./charts.js')]);
+    }
+    if (gpuNodes.size && !historyTimer) {
+        historyTimer = setInterval(() => gpuCards.forEach((_, host) => loadGpuHistory(host)), GPU_HISTORY_EVERY);
+    } else if (!gpuNodes.size && historyTimer) {
+        clearInterval(historyTimer);
+        historyTimer = null;
+    }
     loaded.gpu = true;
     const now = Date.now() / 1000;
     const list = [...gpuNodes.values()].sort((a, b) => a.hostname.localeCompare(b.hostname));
@@ -358,16 +407,21 @@ function renderGpus() {
         const offline = now - d.seen_at >= OFFLINE_AFTER;
         const r = (name) => card.el.querySelector(`[data-r="${name}"]`);
         card.el.dataset.offline = String(offline);
-        r('name').textContent = [d.gpu.name, gpuVersions(d.gpu)].filter(Boolean).join(' · ');
+        r('name').textContent = [d.gpu.name, gpu.gpuVersions(d.gpu)].filter(Boolean).join(' · ');
         r('offline').hidden = !offline;
         r('offline').textContent = offline ? `Offline: last report ${ago(now - d.seen_at)}` : '';
-        if (!r('body').querySelector('.gpu-procs:active')) refreshDetails(r('body'), gpuBody(d.gpu));
+        if (!r('body').querySelector('.gpu-procs:active')) gpu.refreshDetails(r('body'), gpu.gpuBody(d.gpu));
         root.append(card.el);                  // in name order
     });
+    const online = list.filter(d => now - d.seen_at < OFFLINE_AFTER && d.gpu.utilization != null);
+    const load = online.reduce((sum, d) => sum + d.gpu.utilization, 0);
+    summary('gpu', list.length ? summaryCard('microchip', 'GPU load',
+        online.length ? `${Math.round(load / online.length)}%` : null,
+        online.length ? `Average across ${plural(online.length, 'GPU')}` : 'No live readings') : '');
     const first = list[0];
     const status = $('gpu-status');
     if (first) {
-        const slow = gpuSlowdown(first.gpu);
+        const slow = gpu.gpuSlowdown(first.gpu);
         status.dataset.tone = slow?.[0] || 'ok';
         status.textContent = list.map((d) => `${d.hostname}: ${Math.round(d.gpu.utilization ?? 0)}% busy${
             d.gpu.temp != null ? `, ${Math.round(d.gpu.temp)}°C` : ''}`).join(' · ') + (slow?.[0] ? ` · ${slow[1]}` : '');
@@ -382,7 +436,7 @@ let ollamaOn = false;
 function updateGpuBlock() {
     $('gpu-block').hidden = !gpuNodes.size && !ollamaOn;
     $('gpu-cards').hidden = !gpuNodes.size;
-    showEmpty();
+    updateViews();
 }
 
 function modelRow(m, now) {
@@ -418,6 +472,8 @@ async function loadOllama() {
         loaded.ollama = true;
     }
     ollamaOn = data.status.configured;
+    summary('models', ollamaOn && data.data ? summaryCard('cubes', 'Loaded models',
+        data.data.loaded.length, `${n(data.data.installed)} installed in Ollama`) : '');
     $('ollama-part').hidden = !ollamaOn;
     updateGpuBlock();
     if (!ollamaOn) return;
@@ -430,16 +486,41 @@ async function loadOllama() {
 }
 
 async function start() {
-    if (!await ensureAuthenticated()) return;
     mountShell();
-    startChat();
-    loadOmni();
-    loadOwui();
-    loadOllama();
-    setInterval(loadOmni, 30000);
-    setInterval(loadOllama, 30000);
-    setInterval(loadOwui, 5 * 60000);
-    setInterval(() => gpuCards.forEach((_, host) => loadGpuHistory(host)), GPU_HISTORY_EVERY);
+    for (const link of views) {
+        link.addEventListener('click', event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (location.hash !== link.hash) window.history.pushState(null, '', link.hash);
+            updateViews();
+        });
+    }
+    window.addEventListener('hashchange', updateViews);
+    $('request-filter').addEventListener('change', renderRequests);
+    for (const event of ['pointerover', 'focusin', 'click']) {
+        $('omni-usage').addEventListener(event, e => showUsageDay(e.target.closest('.ai-usage__day')));
+    }
+    loaded.omni = !hasPanel('omniroute');
+    loaded.ollama = !hasPanel('ollama');
+    loaded.owui = !hasPanel('openwebui');
+    if (hasPanel('omniroute')) {
+        ({ mountStar } = await import('./tailnet-graph.js'));
+        loadOmni();
+        setInterval(loadOmni, 30000);
+    }
+    if (hasPanel('ollama')) {
+        loadOllama();
+        setInterval(loadOllama, 30000);
+    }
+    if (hasPanel('openwebui')) {
+        if (isAdmin()) {
+            const chat = await import('./chat.js');
+            setModels = chat.setModels;
+            chat.startChat();
+        }
+        loadOwui();
+        setInterval(loadOwui, 5 * 60000);
+    }
     connectStream({
         init: (list) => {
             gpuNodes.clear();

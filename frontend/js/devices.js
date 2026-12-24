@@ -1,5 +1,6 @@
 /* Devices page: fleet summary, node grid, detail drawer, threshold alerts. */
 
+import { hasPanel } from './capabilities.js';
 import { ensureAuthenticated } from './auth.js';
 import { mountShell } from './shell.js';
 import { connectStream } from './stream.js';
@@ -35,7 +36,7 @@ let samples = [];    // history for the selected range, oldest first
 let labPower = null;   // trailing fleet-draw averages, from /api/lab-power
 let range = '6h';
 let diskForecasts = {};   // hostname -> mount -> forecast, from /api/disks/forecast
-let drives = [];          // Scrutiny's drives, each with the node it matched (or null)
+let drives = [];          // every drive's health, each with its node (or null)
 let hardwareWatch = {};   // hostname -> what it is watched for, from /api/inventory
 let ignoredUnits = {};    // hostname -> [systemd units that do not alert], from /api/settings/ignored-units
 let dozzle = { url: '', match_host: true };   // where the containers' "Logs" links go, from /api/settings/dozzle
@@ -842,7 +843,7 @@ async function saveDiskAlert(select) {
             // the request falls through to the static files, which answer
             // 405 to a PUT. The page itself is new, so this is easy to hit.
             throw new Error(response.status === 404 || response.status === 405
-                ? 'the dashboard server is running older code. Restart it: sudo systemctl restart homelab-dashboard'
+                ? 'the dashboard server is running older code. Restart it: sudo systemctl restart wyrmwatch'
                 : `the server answered ${response.status}`);
         }
         applyDiskAlerts(await response.json());
@@ -1044,7 +1045,7 @@ async function requestUpdateCheck() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
             throw new Error(response.status === 404 || response.status === 405
-                ? 'the dashboard server is running older code. Restart it: sudo systemctl restart homelab-dashboard'
+                ? 'the dashboard server is running older code. Restart it: sudo systemctl restart wyrmwatch'
                 : data.detail || `the server answered ${response.status}`);
         }
         updateCheck = data;
@@ -1373,13 +1374,14 @@ function storageSection(device) {
     }).join(''), io);
 }
 
-/** Scrutiny's view of this node's drives; none when Scrutiny is not set up. */
+/** This node's drives and their SMART verdicts; none when nothing reads them. */
 function drivesSection(device) {
     const mine = drives.filter((d) => d.node === device.hostname);
     if (!mine.length) return '';
     const failing = mine.filter((d) => d.failing).length;
+    const warned = mine.filter((d) => d.status === 'warning').length;
     return section('Drive health', 'fa-heart-pulse', `<div class="ctr-list">${mine.map((d) => driveRow(d)).join('')}</div>`,
-        failing ? `<span class="drive__count">${failing} failing</span>` : 'SMART, from Scrutiny');
+        failing ? `<span class="drive__count">${failing} failing</span>` : warned ? plural(warned, 'warning') : 'SMART');
 }
 
 /**
@@ -1624,6 +1626,13 @@ async function loadDiskForecasts() {
 }
 
 async function loadDrives() {
+    if (!hasPanel('drives', 'health')) {
+        if (drives.length) {
+            drives = [];
+            redrawDetails();
+        }
+        return;
+    }
     try {
         drives = (await getJson('/api/drives')).drives || [];
         redrawDetails();
@@ -1847,6 +1856,7 @@ async function start() {
     loadLabPower();
     loadDiskForecasts();
     loadDrives();
+    window.addEventListener('navigation-change', loadDrives);
     loadUpdateCheck();
     loadHardware();
     loadIgnoredUnits();
@@ -1916,7 +1926,7 @@ async function start() {
     // The server records each node once a minute.
     setInterval(() => { loadLabPower(); historyHosts().forEach(loadNodeHistory); }, 60000);
 
-    // Forecasts are worked out hourly and Scrutiny is read every 10 minutes.
+    // Forecasts are worked out hourly, and drives are read every 6 hours.
     setInterval(() => { loadDiskForecasts(); loadDrives(); }, 5 * 60000);
     setInterval(loadHardware, 60000);
 

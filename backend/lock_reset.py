@@ -12,8 +12,9 @@ import sqlite3
 import sys
 
 import lock
+from envvars import env
 
-DB_PATH = os.environ.get("HOMELAB_DB_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.db")
+DB_PATH = env("DB_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.db")
 
 
 def main() -> int:

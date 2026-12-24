@@ -2,7 +2,7 @@
 own machine.
 
 Which folders can be reached is set in files.local.json beside this file (or
-the path in HOMELAB_FILES_CONFIG), on the server only; nothing in the web
+the path in WYRMWATCH_FILES_CONFIG), on the server only; nothing in the web
 interface can change it. Without that file the page reaches nothing.
 
     {"max_upload_mb": 4096,
@@ -30,6 +30,8 @@ import threading
 import time
 from typing import Callable, List, Optional, Tuple
 
+from envvars import env
+
 APP_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 TRASH = ".wyrm-trash"
 # Folders whose contents are already thrown away: deleting inside them is for good.
@@ -49,7 +51,7 @@ class FileError(Exception):
 
 
 def config_path() -> str:
-    return os.environ.get("HOMELAB_FILES_CONFIG") or os.path.join(
+    return env("FILES_CONFIG") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "files.local.json")
 
 

@@ -257,7 +257,7 @@ every 15 minutes), also send a notification to the channels in 3.7.
      "severity": "warn", "username": "admin", "actor": null, "ip": "81.2.69.160",
      "user_agent": "python-requests/2.31", "detail": "" }]
   ```
-  `event` is one of `login_ok`, `login_failed`, `login_locked`, `register`, `logout`, `session_revoked`, `sessions_revoked`, `password_check_failed`, `account_changed`, `user_added`, `user_password_reset`, `user_removed`, `agent_key_rotated`, `backup_key_rotated`, `backup_downloaded`, `notifications_changed`, `crowdsec_changed`, `scrutiny_changed`, `hardware_changed`, `units_changed`, `heartbeat_changed`, `dozzle_changed`. `username` is whatever was typed for a failed sign-in. `detail` never holds a secret: for notification changes it names the fields only.
+  `event` is one of `login_ok`, `login_failed`, `login_locked`, `register`, `logout`, `session_revoked`, `sessions_revoked`, `password_check_failed`, `account_changed`, `user_added`, `user_password_reset`, `user_removed`, `agent_key_rotated`, `backup_key_rotated`, `backup_downloaded`, `notifications_changed`, `crowdsec_changed`, `drives_changed`, `hardware_changed`, `units_changed`, `heartbeat_changed`, `dozzle_changed`. `username` is whatever was typed for a failed sign-in. `detail` never holds a secret: for notification changes it names the fields only.
 - **`GET /api/audit/summary`**: the last 24 hours: `{ "logins": 3, "failures": 12, "lockouts": 1, "failing_ips": 2, "top_failing": [{ "ip": "...", "count": 9 }], "retention_days": 90 }`.
 
 The addresses are only real behind nginx when uvicorn runs with `--proxy-headers --forwarded-allow-ips` set to the proxy (see the deployment guide); otherwise every row shows the proxy's own address.
@@ -354,6 +354,8 @@ Each container's `status` is docker's own Status column; `health` (`healthy`, `u
 Containers also carry `cpu` (percent of one core), `mem` (bytes) and, when a limit is set, `mem_limit`, from `docker stats` once a minute. `oom_kills` lists `{ "name", "at" }` for containers in which the kernel killed a process for memory in the last 15 minutes; each is logged once as an `oom` note and sent as a warning. `docker_disk` is `docker system df` every 30 minutes: `{ "images": { "count", "active", "size", "reclaimable" }, "containers": {...}, "volumes": {...}, "build_cache": {...}, "root": "/var/lib/docker", "at": 1797122483.5 }`, sizes in bytes. `tailscale` is described in 3.3i.
 
 `reboot_required` is `{ "since": 1797000000.0, "packages": ["linux-image-6.8.0-51-generic", "libc6"] }` while the machine waits for a restart to finish installing updates (Debian and Ubuntu's `/run/reboot-required` and its `.pkgs` list; on Windows, Windows Update's pending-restart registry keys, without a time or packages), `false` when it does not, and `null` where the agent cannot tell (other Linux distributions, older agents). The server moves `since` onto its own clock. It shows on the node's card and in the weekly report; it never alerts.
+
+`drives` is the last SMART reading of each drive, `null` until the first check is done: `[{ "name": "sda", "model": "WDC WD40EFRX", "serial": "WD-1", "wwn": "0x50014ee2b5d1c3f0", "protocol": "ATA", "capacity": 4000787030016, "temp": 36, "power_on_hours": 41210, "passed": true, "checked": 1796897022.1, "counts": { "reallocated": 0, "pending": 0, "uncorrectable": 0, "reported_uncorrectable": 0, "crc": 0 } }]`. NVMe drives count `media_errors`, `critical_warning`, `spare` and `spare_min`; `wear` is the percent of an SSD's rated life used. Leave out a counter the drive does not have. `name` is shown as `/dev/<name>`, or as it is when it starts with `Disk ` (Windows). `drive_check` goes with it: `{ "at": 1796897022.1, "error": "", "asleep": ["sdb"] }`, or `{ "off": true }`. The server reads `drives` again only when `drive_check` changes, so a new reading needs a new `at`. Both are optional (3.3e).
 
 `failed_units` lists systemd units in the failed state, `[{ "unit": "restic-backup.service", "description": "Restic backup" }]` (empty when none), asked for once a minute; `null` from Windows and from Linux without systemd (3.3h).
 
@@ -471,29 +473,34 @@ is switched off (3.3b) gets none.
   ```
   `status` is `learning` (not enough samples yet; only `based_on_hours` is set), `stable` (not filling, or more than a year away) or `filling`. `rate_per_day` is in bytes.
 
-### 3.3e Drive Health (Scrutiny)
-The server reads [Scrutiny](https://github.com/AnalogJ/scrutiny)'s
-`/api/summary` every 10 minutes; it does not collect SMART data itself.
-A drive is shown under the node its Scrutiny **host ID** names (exactly,
-ignoring case, or by short name). A failing drive raises a crit alert, *<node>
-<drive> is failing*, through the usual channels; Scrutiny not answering for 30
-minutes raises a warning, and drive alerts stay as they were meanwhile.
-Archived drives are left out.
+### 3.3e Drive Health
+Verdicts come from the agents' own readings (`drives` in the report, 3.1). A
+drive is
+
+| `status` | when | alert |
+|---|---|---|
+| `failed` | it fails its own test, has pending or uncorrectable sectors, raises an NVMe critical warning, or has less spare than its limit | crit |
+| `warning` | it has reallocated sectors, reported uncorrectable errors or media errors, has used 90% of its rated life, or its cable (CRC) errors rose | warn |
+| `passed` | none of these, or only what was accepted | |
+
+A drive no longer reported keeps its verdict and its alert. Readings are kept
+for a year.
 
 - **`GET /api/drives`** (any account):
   ```json
   { "status": { "configured": true, "ok": true, "error": "", "checked": 1796897022.1 },
-    "url": "http://192.168.0.105:8080",
-    "drives": [{ "id": "0x50014ee2b5d1c3f0", "name": "sda", "label": "tank-1",
+    "problems": [{ "node": "norbert1", "error": "smartctl is not installed (package smartmontools)" }],
+    "drives": [{ "id": "0x50014ee2b5d1c3f0", "name": "sda", "device": "/dev/sda", "label": "",
                  "model": "WDC WD40EFRX-68N32N0", "serial": "WD-WCC7K1234567", "wwn": "0x50014ee2b5d1c3f0",
                  "host": "haziq-apu2", "node": "haziq-apu2", "protocol": "ATA", "capacity": 4000787030016,
-                 "status": "failed_scrutiny", "status_text": "Failed Scrutiny's checks (attributes past observed failure rates)",
-                 "failing": true, "temp": 36, "power_on_hours": 41210, "collected": "2026-12-10T09:00:00Z" }] }
+                 "status": "failed", "status_text": "9 pending sectors", "failing": true,
+                 "temp": 36, "power_on_hours": 41210, "collected": "2026-12-10T09:00:00Z",
+                 "counts": { "reallocated": 0, "pending": 9 }, "accepted": false, "rose": { "pending": 2 },
+                 "missing": false, "last_seen": 1796897022.1 }] }
   ```
-  `status` is `passed`, `failed_smart` (the drive's own verdict), `failed_scrutiny` (attributes past Backblaze's observed failure rates) or `failed` (both). `node` is `null` when the host ID matches no node. Failing drives come first.
-- **`GET /api/settings/scrutiny`** (admin): `{ "enabled": true, "url": "http://192.168.0.105:8080" }`.
-- **`PUT /api/settings/scrutiny`** (admin): the fields present change. Reads Scrutiny at once and records the change in the audit log.
-- **`POST /api/scrutiny/test`** (admin): `{ "url": "..." }`, blank for the saved one: `{ "ok": true, "drives": 4, "failing": 0 }`, or `502` with the reason (unreachable, a redirect, behind a login, not Scrutiny's API).
+  Failing drives come first, then warnings. `device` is the name as shown (`Disk 0` on Windows). `accepted` marks a drive with a problem that was accepted, `rose` the counters that went up in the last 30 days, and `missing` a drive its agent no longer reports. `problems` lists agents that could not check some or all of their drives.
+- **`POST /api/drives/accept`** (admin): `{ "node": "griffin", "id": "0x5000...", "accepted": true }` takes the counters as they are, so the drive alerts again only when one goes past them; `false` undoes it.
+- **`POST /api/drives/remove`** (admin): `{ "node", "id" }` stops watching a drive that is gone; `409` while it is still reported.
 
 ### 3.3e-2 Immich
 The server reads [Immich](https://immich.app) (3.x) every 2 minutes with an API
@@ -1193,9 +1200,9 @@ back: responses carry its host only.
 ### 3.11 Dashboard Backups
 Copies of this dashboard's own database. A node's agent (see the agent guide, 2.10) downloads one each night with the **backup key**, which can do nothing else; the shared agent key cannot read the database.
 
-- **`GET /api/backup`** (admin): `{ "key": "...", "last": { "ok": true, "at": 1792838942.3, "detail": "homelab-dashboard-2026-10-24.db.gz, 48.6 MB, 14 kept in /var/backups/homelab-dashboard", "host": "haziq-apu2" }, "checkin_id": 3 }`. The key is made on first use; `last` is `null` until a node reports.
+- **`GET /api/backup`** (admin): `{ "key": "...", "last": { "ok": true, "at": 1792838942.3, "detail": "wyrmwatch-2026-10-24.db.gz, 48.6 MB, 14 kept in /var/backups/wyrmwatch", "host": "haziq-apu2" }, "checkin_id": 3 }`. The key is made on first use; `last` is `null` until a node reports.
 - **`POST /api/backup/key`** (admin): makes a new key and answers as above. The old key stops working at once.
-- **`GET /api/backup/snapshot`** (header `X-Backup-Key: <key>`): a consistent, integrity-checked, gzipped copy of the database (`application/gzip`, named `homelab-dashboard-YYYY-MM-DD.db.gz`), with its SHA-256 in the `X-Backup-SHA256` header. `401` without a valid key; a session is not enough.
+- **`GET /api/backup/snapshot`** (header `X-Backup-Key: <key>`): a consistent, integrity-checked, gzipped copy of the database (`application/gzip`, named `wyrmwatch-YYYY-MM-DD.db.gz`), with its SHA-256 in the `X-Backup-SHA256` header. `401` without a valid key; a session is not enough.
 - **`POST /api/backup/download`** (admin): `{ "current_password": "..." }`, the same copy for a browser. The database holds every secret the dashboard has (password hashes, notification tokens, the agent and backup keys), so a session alone cannot take it: `400` without the password, `403` when it is wrong, `429` past the rate limit.
 - **`POST /api/backup/report`** (header `X-Backup-Key`): `{ "ok": true, "detail": "...", "host": "haziq-apu2" }`. Kept as `last`, and pinged into a built-in check-in, *Dashboard backup to <host>* (every day, 2 hours' grace), made on the first report: a failure alerts at once, and no successful report for 26 hours alerts as late.
 
@@ -1209,7 +1216,7 @@ not answering** (crit) after 3 minutes of failed reads, and **Surge of CrowdSec
 bans** (warn) when `spike` or more new bans arrive within 10 minutes; it
 resolves under half that.
 
-Make the key on the CrowdSec host with `sudo cscli bouncers add homelab-dashboard`.
+Make the key on the CrowdSec host with `sudo cscli bouncers add wyrmwatch`.
 
 - **`GET /api/crowdsec?limit=200`**: `limit` is 1–1000.
   ```json
@@ -1231,7 +1238,7 @@ Make the key on the CrowdSec host with `sudo cscli bouncers add homelab-dashboar
 ### 3.13 Where Addresses Come From (the map)
 Admin only. Addresses are located in a MaxMind-format database **on this
 server** (`backend/geo.py`): nothing is sent to an outside service. The first of
-these found is used: `$HOMELAB_GEOIP`; the newest `.mmdb` in `backend/geoip/`
+these found is used: `$WYRMWATCH_GEOIP`; the newest `.mmdb` in `backend/geoip/`
 (the server downloads DB-IP's free City Lite there itself, `backend/geoip_update.py`);
 CrowdSec's `/var/lib/crowdsec/data/GeoLite2-City.mmdb`; a GeoLite2 City or
 Country file in `/usr/share/GeoIP` or `/var/lib/GeoIP`. A replaced file is

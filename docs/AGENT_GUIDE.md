@@ -181,7 +181,7 @@ Every 30 minutes, `docker system df` gives the space images, containers, volumes
 ### 2.7a Tailscale
 Once a minute the agent runs `tailscale status --json` (the `tailscale` command on the PATH, or Tailscale's usual install folder on Windows and macOS) and reports this machine's state, address and key expiry, and every other machine on the tailnet as it sees them: online or not, their key expiry, and whether traffic to them goes directly or through a relay. Mullvad exit nodes are left out. A machine without Tailscale, or with it only inside a container, reports nothing. See the API reference (3.3i) for what alerts.
 
-The agent on the machine the dashboard runs on also measures the path to every other machine, so the Network page can draw the tailnet from one place: every 5 minutes, in the background and four at a time, it runs `tailscale ping -c 5 --timeout 3s <address>` to each online machine and reports whether the answer came directly (on the LAN or across the internet) or through a relay, and the round trip. `tailscale ping` stops at the first direct answer, so five relayed answers mean the path is relayed. It knows it is on the dashboard's machine when the address in `HOMELAB_SERVER_URL` is a loopback address or one of the machine's own. Set `HOMELAB_TS_PING=on` to make another agent the one that measures, or `off` to stop it (`auto` is the default). The pings need the agent to run as root, as the install script sets it up.
+The agent on the machine the dashboard runs on also measures the path to every other machine, so the Network page can draw the tailnet from one place: every 5 minutes, in the background and four at a time, it runs `tailscale ping -c 5 --timeout 3s <address>` to each online machine and reports whether the answer came directly (on the LAN or across the internet) or through a relay, and the round trip. `tailscale ping` stops at the first direct answer, so five relayed answers mean the path is relayed. It knows it is on the dashboard's machine when the address in `WYRMWATCH_SERVER_URL` is a loopback address or one of the machine's own. Set `WYRMWATCH_TS_PING=on` to make another agent the one that measures, or `off` to stop it (`auto` is the default). The pings need the agent to run as root, as the install script sets it up.
 
 ---
 
@@ -203,19 +203,29 @@ Detection runs once at startup:
 - **Windows**: `Win32_ComputerSystem` manufacturer and model (e.g. `Microsoft Corporation Virtual Machine`, `QEMU`, `VMware`).
 - **macOS**: `sysctl kern.hv_vmm_present`.
 
-Set `HOMELAB_IS_VM=yes` or `no` in the agent environment to override detection (`auto` is the default). The install scripts take the same value as `--vm` (Linux) or `-Vm` (Windows). The agent logs the result at startup as `Node type: ...`.
+Set `WYRMWATCH_IS_VM=yes` or `no` in the agent environment to override detection (`auto` is the default). The install scripts take the same value as `--vm` (Linux) or `-Vm` (Windows). The agent logs the result at startup as `Node type: ...`.
 
 ### 2.10 Dashboard Backups (`backup.py`, opt-in)
 One node's agent can keep nightly copies of the dashboard's database. It is off unless both of these are set in the agent environment (`install-agent.sh --backup-dir <dir> --backup-key <key>` writes them):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HOMELAB_BACKUP_DIR` | — | Where the copies go, e.g. `/var/backups/homelab-dashboard` (created owner-only) |
-| `HOMELAB_BACKUP_KEY` | — | The backup key from the dashboard's **Settings → Backup** |
-| `HOMELAB_BACKUP_HOUR` | `3` | Local hour after which the day's copy is made |
-| `HOMELAB_BACKUP_KEEP` | `14` | Copies kept; older ones are deleted |
+| `WYRMWATCH_BACKUP_DIR` | — | Where the copies go, e.g. `/var/backups/wyrmwatch` (created owner-only) |
+| `WYRMWATCH_BACKUP_KEY` | — | The backup key from the dashboard's **Settings → Backup** |
+| `WYRMWATCH_BACKUP_HOUR` | `3` | Local hour after which the day's copy is made |
+| `WYRMWATCH_BACKUP_KEEP` | `14` | Copies kept; older ones are deleted |
 
-Once a day, after the hour and only if `homelab-dashboard-<today>.db.gz` is not there yet, a background thread downloads `GET /api/backup/snapshot` into a `.part` file, checks the SHA-256 the server sent and that the file unpacks to an SQLite database, and only then moves it into place. It then prunes old copies and reports the outcome to `POST /api/backup/report`. A failed run is retried an hour later.
+Once a day, after the hour and only if `wyrmwatch-<today>.db.gz` is not there yet, a background thread downloads `GET /api/backup/snapshot` into a `.part` file, checks the SHA-256 the server sent and that the file unpacks to an SQLite database, and only then moves it into place. It then prunes old copies and reports the outcome to `POST /api/backup/report`. A failed run is retried an hour later.
+
+### 2.11 Drive Health (`smart.py`)
+On Linux and Windows the agent runs `smartctl --scan`, then `smartctl --json -a` on each drive, in the background with a 60-second limit per drive. It reports the counters only; the dashboard judges them. `-n standby` leaves a sleeping drive asleep and its last result is sent again. Drives without SMART data (USB sticks, virtual disks) are left out. Needs `smartmontools`, and root on Linux or an administrator (or SYSTEM) on Windows.
+
+On Windows `smartctl.exe` is only looked for in `Program Files\smartmontools\bin`, and drives are reported by their Disk Management number (`Disk 0` is smartctl's `/dev/sda`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WYRMWATCH_SMART` | `auto` | `off` turns drive checks off (`install-agent.sh --no-smart` and `install-agent.ps1 -NoSmart` write it) |
+| `WYRMWATCH_SMART_HOURS` | `6` | Hours between checks, 1 to 168; one also runs at startup |
 
 ---
 
@@ -226,8 +236,8 @@ Once a day, after the hour and only if `homelab-dashboard-<today>.db.gz` is not 
 #### Step 1: Install Python Environment
 ```bash
 cd /opt
-sudo git clone https://github.com/yourusername/homelab-dashboard.git
-cd homelab-dashboard/agent
+sudo git clone https://github.com/mhaziq007/wyrmwatch.git
+cd wyrmwatch/agent
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -241,17 +251,17 @@ AGENT_KEY = "<YOUR_SERVER_AGENT_KEY>"
 ```
 
 #### Step 3: Configure Systemd Daemon
-Edit `homelab-agent.service`:
+Edit `wyrmwatch-agent.service`:
 ```ini
 [Unit]
-Description=HomeLab Dashboard Agent Service
+Description=Wyrmwatch Agent
 After=network.target
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/homelab-dashboard/agent
-ExecStart=/opt/homelab-dashboard/agent/.venv/bin/python agent.py
+WorkingDirectory=/opt/wyrmwatch/agent
+ExecStart=/opt/wyrmwatch/agent/.venv/bin/python agent.py
 Restart=always
 RestartSec=5
 
@@ -261,9 +271,9 @@ WantedBy=multi-user.target
 
 Enable and start the service:
 ```bash
-sudo cp homelab-agent.service /etc/systemd/system/
+sudo cp wyrmwatch-agent.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now homelab-agent.service
+sudo systemctl enable --now wyrmwatch-agent.service
 ```
 
 ---
@@ -274,7 +284,7 @@ To run the agent on Windows silently without popping up console windows or inter
 
 1. **Install Virtual Environment**:
    ```powershell
-   cd C:\Tools\homelab-dashboard\agent
+   cd C:\Tools\wyrmwatch\agent
    python -m venv .venv
    .\.venv\Scripts\pip.exe install -r requirements.txt
    ```
@@ -284,7 +294,7 @@ To run the agent on Windows silently without popping up console windows or inter
    - **Name**: `HomeLab Agent`.
    - **Trigger**: `When I log on`.
    - **Action**: `Start a program`.
-   - **Program/script**: Path to `pythonw.exe` (e.g., `C:\Tools\homelab-dashboard\agent\.venv\Scripts\pythonw.exe`). *Note: `pythonw` runs with no console window.*
+   - **Program/script**: Path to `pythonw.exe` (e.g., `C:\Tools\wyrmwatch\agent\.venv\Scripts\pythonw.exe`). *Note: `pythonw` runs with no console window.*
    - **Add arguments**: `agent.py`.
-   - **Start in**: `C:\Tools\homelab-dashboard\agent`.
+   - **Start in**: `C:\Tools\wyrmwatch\agent`.
    - In Task Properties, ensure **Run only when user is logged on** is selected, and under Settings, ensure **Do not start a new instance** if already running.

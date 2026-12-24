@@ -66,7 +66,7 @@ def dispatch(url, job, receipt=None):
     # service; the helper checks the branch name again.
     command = {key: job.get(key) for key in ("action", "job", "target", "tag", "branch")}
     command.update(role="agent", name=socket.gethostname(), url=url.removesuffix("/api/report"),
-                   token=token, authenticated=bool(receipt))
+                   token=token, authenticated=bool(receipt), revision=revision())
 
     def execute():
         try:

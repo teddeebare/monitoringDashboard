@@ -71,7 +71,7 @@ TAGS = {"crit": ["rotating_light"], "warn": ["warning"], "resolved": ["white_che
 
 # Alert keys that check_nodes leaves alone: each kind is resolved or dropped
 # by its own check (services, check-ins, CrowdSec, disk forecasts, drives).
-OWN_CHECKS = ("service:", "checkin:", "crowdsec:", "diskfill:", "drive:", "scrutiny:",
+OWN_CHECKS = ("service:", "checkin:", "crowdsec:", "diskfill:", "drive:",
               "dns:", "cert:", "vpn:", "tskey:", "tsexpired:", "tsrelay:")
 
 Event = Tuple[str, dict]   # ("fired" | "resolved" | "dropped", alert)
@@ -143,7 +143,7 @@ class AlertEngine:
     def is_muted(self, key: str) -> bool:
         """Keys are "service:<name>" or "<kind>:<host>[:...]"."""
         kind, _, rest = key.partition(":")
-        if kind in ("crowdsec", "scrutiny", "dns", "cert"):
+        if kind in ("crowdsec", "dns", "cert"):
             return False   # belongs to no node
         if kind == "service":
             return rest in self.muted_services
@@ -1179,48 +1179,51 @@ class AlertEngine:
         self._drop(events, now, lambda k: not k.startswith("diskfill:") or k in seen)
         return events
 
-    def check_drives(self, now: float, status, hostnames, down_after: float) -> List[Event]:
-        """Drives Scrutiny (scrutiny.py) says are failing, and Scrutiny not
-        answering for `down_after` seconds. Not configured clears everything."""
-        from scrutiny import match_host   # here, so alerting.py stays importable on its own
+    def check_drives(self, now: float, drives: List[dict],
+                     unread: Callable[[str], bool] = lambda host: False) -> List[Event]:
+        """Failing drives (drives.py, DriveHealth.view), and warnings under a
+        key of their own so that one which then fails alerts again. A drive no
+        longer reported keeps its alert, and so does one on a node whose
+        drives could not all be read yet (`unread`): Scrutiny's alerts from
+        before the agents read drives stay until the node's agent has."""
         events: List[Event] = []
-        on = status.configured
-        failing_since = status.failing_since
-        self._hold(
-            events, now, "scrutiny:api",
-            bool(on and failing_since is not None and now - failing_since >= down_after),
-            not on or status.ok is True, 0,
-            fire=lambda: {"kind": "drive", "host": None, "severity": "warn",
-                          "title": "Scrutiny is not answering",
-                          "message": f"No drive health for {duration(now - failing_since)}: {status.error}."},
-            resolve=lambda alert: ("Scrutiny is answering again", ""),
-        )
         seen = set()
-        if on and status.ok:
-            for drive in status.drives:
-                host = match_host(drive["host"], hostnames)
-                # Keyed on Scrutiny's own host ID, not the matched node: just
-                # after a restart no node has reported yet, and a key that
-                # changed then would resolve the alert and fire it again.
-                key = f"drive:{drive['host'] or 'scrutiny'}:{drive['id']}"
-                seen.add(key)
-                where = host or drive["host"] or "a drive"
-                name = drive["label"] or (f"/dev/{drive['name']}" if drive["name"] else drive["model"])
-                self._hold(
-                    events, now, key, drive["failing"], not drive["failing"], 0,
-                    fire=lambda drive=drive, host=host, where=where, name=name: {
-                        "kind": "drive", "host": host, "severity": "crit",
-                        "title": f"{where} {name} is failing",
-                        "message": f"{drive['status_text']}. {drive['model']} {drive['serial']}".strip()
-                                   + ". Check it in Scrutiny and back it up.",
-                    },
-                    resolve=lambda alert, where=where, name=name: (f"{where} {name} passes again", ""),
-                )
-        # While Scrutiny cannot be read, drive alerts stay as they were.
-        if not on or status.ok:
-            self._drop(events, now, lambda k: not k.startswith("drive:") or k in seen)
-        return events
+        for drive in drives:
+            host, name = drive["host"], drive["device"]
+            key = f"drive:{host}:{drive['id']}"
+            why = f"{drive['status_text']}. {drive['model']} {drive['serial']}".strip()
+            texts = {key: f"{why}. Back it up and plan to replace it.",
+                     f"{key}:warn": f"{why}. Accept it on the Health page to hear only if it gets worse."}
+            seen.update(texts)
+            failing, warned = drive["status"] == "failed", drive["status"] == "warning"
+            if failing:
+                events += self.dismiss(now, f"{key}:warn", "it is failing now")
+            self._hold(
+                events, now, key, failing, not failing and not drive["missing"], 0,
+                fire=lambda host=host, name=name, text=texts[key]: {
+                    "kind": "drive", "host": host, "severity": "crit", "title": f"{host} {name} is failing",
+                    "message": text},
+                resolve=lambda alert, host=host, name=name: (f"{host} {name} is no longer failing", ""),
+            )
+            self._hold(
+                events, now, f"{key}:warn", warned, not warned and not drive["missing"], 0,
+                fire=lambda host=host, name=name, text=texts[f"{key}:warn"]: {
+                    "kind": "drive", "host": host, "severity": "warn", "title": f"{host} {name} shows wear or errors",
+                    "message": text},
+                resolve=lambda alert, host=host, name=name: (f"{host} {name} has no warnings now", ""),
+            )
+            # An open alert keeps up with the counters.
+            for k, tripped in ((key, failing), (f"{key}:warn", warned)):
+                if tripped and k in self.active:
+                    self.active[k]["message"] = texts[k]
 
+        def keep(k: str) -> bool:
+            if not k.startswith("drive:") or k in seen:
+                return True
+            host = (self.active.get(k) or {}).get("host")
+            return bool(host) and unread(host)
+        self._drop(events, now, keep)
+        return events
 
     def check_dns(self, now: float, status, fails_before: int, protection_held: float) -> List[Event]:
         """DNS servers (dnscheck.py) that stop answering or give the wrong
@@ -1463,7 +1466,7 @@ def match_node(peer: dict, by_name: Dict[str, str]) -> Optional[str]:
 
 def tailnet_hub(reports: Dict[str, dict]) -> Optional[str]:
     """The node the tailnet is measured from: the one whose agent pings (it runs
-    on the dashboard's machine; agent.py, HOMELAB_TS_PING), or else the node
+    on the dashboard's machine; agent.py, WYRMWATCH_TS_PING), or else the node
     named like the machine this server runs on."""
     pinging = sorted(h for h, ts in reports.items() if ts.get("hub"))
     if pinging:
@@ -1765,7 +1768,7 @@ def ntfy_publish(url: str, token: str, title: str, message: str, tone: str, clic
             "priority": PRIORITY[tone], "tags": TAGS[tone]}
     if click:
         body["click"] = click
-    headers = {"Content-Type": "application/json", "User-Agent": "HomeLab-Dashboard"}
+    headers = {"Content-Type": "application/json", "User-Agent": "Wyrmwatch"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(base, data=json.dumps(body).encode(), headers=headers, method="POST")
@@ -1806,7 +1809,7 @@ def _telegram_call(token: str, method: str, payload: dict, retry: bool = True):
         raise ValueError("that does not look like a bot token from @BotFather (digits, a colon, then letters)")
     req = urllib.request.Request(
         f"{TELEGRAM_API}/bot{token}/{method}", data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "HomeLab-Dashboard"}, method="POST")
+        headers={"Content-Type": "application/json", "User-Agent": "Wyrmwatch"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             body = json.loads(resp.read())
