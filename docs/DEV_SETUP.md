@@ -36,7 +36,8 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 ### Rust needs a linker
 
-Rust on Windows links with one of two toolchains. Use whichever is already there.
+Rust on Windows links with one of two toolchains. Use whichever is already there. Both also bring the C compiler
+that the agent's TLS library needs.
 
 - **Visual Studio Build Tools** (the "Desktop development with C++" workload, several gigabytes). If it is
   installed, the default `msvc` toolchain works and nothing else is needed.
@@ -53,8 +54,21 @@ Then add `+stable-x86_64-pc-windows-gnu` to cargo commands:
 cargo +stable-x86_64-pc-windows-gnu test --all
 ```
 
-Without a linker, `cargo` fails with `link.exe not found`. There is no WSL here, so builds for Linux targets run
-in CI (GitHub Actions) and not locally.
+Without a linker, `cargo` fails with `link.exe not found`. CI (GitHub Actions) builds and tests on Linux and on
+Windows.
+
+### A Linux binary from Windows
+
+Unpack [Zig](https://ziglang.org/download/) (0.17.1 is in use), which compiles the C parts for Linux, and run in
+Git Bash, from `wyrmwatch-agent`:
+
+```bash
+export RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu      # only with the GNU toolchain
+rustup target add x86_64-unknown-linux-musl
+ZIG=C:/path/to/zig.exe sh tools/build-linux.sh
+```
+
+The result is `target/x86_64-unknown-linux-musl/release/wyrmwatch-agent`, one file that needs no libraries.
 
 ## 2. Git and GitHub
 
@@ -94,8 +108,10 @@ $env:PYTHONUTF8 = 1
 .venv\Scripts\pytest --ignore=tests/test_restore.py
 ```
 
-Expect one failure on Windows, `test_geo.py::test_a_replaced_file_is_picked_up_without_a_restart`, which the
-original code also has there. `PYTHONUTF8` is needed for the audit test.
+Expect two failures on Windows, which the original code also has there:
+`test_geo.py::test_a_replaced_file_is_picked_up_without_a_restart` and
+`test_remote_updates.py::test_transient_passes_signers_set_under_the_old_name`. `PYTHONUTF8` is needed for the
+audit test.
 
 Check the JavaScript:
 

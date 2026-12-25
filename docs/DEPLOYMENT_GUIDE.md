@@ -306,6 +306,40 @@ git remote set-url origin https://github.com/mhaziq007/wyrmwatch.git
 
 ---
 
+### 4.3 The new agent (preview)
+
+A second agent, written in Rust, is being built ([plan](AGENT_PLAN.md),
+[wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent)). Nothing changes until you switch it on, except
+that the dashboard needs one more library, `cryptography`. The in-app updater does not install libraries, so it
+stops with "Dependencies changed" at the version that adds it. Update that once on the server:
+
+```bash
+sudo /opt/wyrmwatch/scripts/update.sh
+```
+
+There is no Settings page for it yet. An admin switches receiving on and approves agents through the
+[API](API_REFERENCE.md) (section 2a). Open the port to your own network only:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 9096 proto tcp
+```
+
+The dashboard saves the port's certificate in `~/.config/wyrmwatch/agent-tls` of the user it runs as. A unit with
+`ProtectHome=true` and a `www-data` user, like the manual one above, cannot write there, and the port stays closed
+with the reason in `receiving.error`. Give it a folder:
+
+```bash
+sudo install -d -o www-data -g www-data -m 700 /var/lib/wyrmwatch/agent-tls
+sudo systemctl edit wyrmwatch
+```
+
+```ini
+[Service]
+Environment=WYRMWATCH_AGENT_TLS=/var/lib/wyrmwatch/agent-tls
+```
+
+---
+
 ## 5. Security & Maintenance
 
 ### 5.1 Database Permissions & Backup

@@ -318,7 +318,7 @@ sequenceDiagram
 ## 5. Security & Isolation Model
 
 ### 1. Network Boundary Isolation
-- **Agent to Dashboard**: Agents only make outbound connections to the central dashboard port (default: 8000). No inbound ports need to be opened on client machines.
+- **Agent to Dashboard**: Agents only make outbound connections to the central dashboard port (default: 8000). No inbound ports need to be opened on client machines. The new agent uses a port of its own (below).
 - **Dashboard to Internet**: The dashboard server does not require external internet access to monitor devices.
 - **Service Probing Security**: Target service URLs in `services.json` are probed from the dashboard server. They are never sent to or probed by the browser UI, preventing exposure of internal service ports or LAN topology.
 
@@ -327,7 +327,12 @@ sequenceDiagram
 - **First-Run Lockout**: The registration endpoint `/api/auth/register` is open strictly for the creation of the first admin user. Once `COUNT(*) > 0` in `users`, registration permanently returns `403 Forbidden`.
 - **Agent Key**: All reports to `POST /api/report` require `X-Agent-Key` matching the cryptographically generated 32-character hexadecimal key stored in SQLite settings.
 
-### 3. Frontend XSS Sanitization
+### 3. The new agent's port
+- The new agent ([plan](AGENT_PLAN.md)) does not use port 8000. It reports to a port of its own (9096 unless changed), HTTPS with TLS 1.3 only, which serves nothing but its own routes and is closed until an admin switches it on.
+- The dashboard makes the certificate on first use and keeps it in `~/.config/wyrmwatch/agent-tls` of the user it runs as. An agent accepts that certificate only.
+- Each agent signs every request with a key of its own and is heard only after an admin approves it. Its readings are held in memory and never saved.
+
+### 4. Frontend XSS Sanitization
 - All client-supplied strings (such as hostnames, container names, CPU models, and OS names) are escaped via the `esc()` utility before insertion into DOM elements:
 ```javascript
 export function esc(value) {

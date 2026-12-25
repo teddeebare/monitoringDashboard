@@ -264,6 +264,24 @@ The addresses are only real behind nginx when uvicorn runs with `--proxy-headers
 
 ---
 
+## 2a. New agents
+
+The Rust agent ([wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent)) does not use this API. It
+calls a second port (9096 by default) that serves HTTPS with the dashboard's own certificate and only the routes
+in that repository's `docs/PROTOCOL.md`. Open it to your agents only. These admin routes manage it:
+
+| Method and path | What |
+|---|---|
+| `GET /api/agents-v2` | `receiving` (`enabled`, `host`, `port`, `listening`, `error`, certificate `fingerprint`) and the `agents` |
+| `PUT /api/agents-v2/settings` | `{"enabled": true, "port": 9096, "host": "0.0.0.0"}`, any of them; off by default |
+| `POST /api/agents-v2/{id}/approve` | let a waiting agent report, once its `fingerprint` matches the machine's |
+| `POST /api/agents-v2/{id}/revoke` | refuse it from now on, and keep its key on record |
+| `DELETE /api/agents-v2/{id}` | forget it |
+| `GET /api/agents-v2/{id}/readings` | every sensor it listed with its latest `reading` (`[unix ms, value]` or null) |
+
+Readings are held in memory and never saved. The certificate and its key are in
+`~/.config/wyrmwatch/agent-tls` (`WYRMWATCH_AGENT_TLS`); replacing them means every agent joins again.
+
 ## 3. Telemetry & Device Endpoints
 
 ### 3.1 Report Metrics (Agent Ingestion)

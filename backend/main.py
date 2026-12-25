@@ -1855,8 +1855,10 @@ async def startup_event():
     asyncio.create_task(dns_check_loop())
     asyncio.create_task(cert_check_loop())
     asyncio.create_task(api_updater.check_loop())
+    agent_receive.listener.start(DB_PATH)
 
 async def shutdown_event():
+    await agent_receive.listener.close()
     # The loop only saves once a minute; keep the latest reports on a restart.
     await persist_devices_snapshot()
     await asyncio.to_thread(hardware.save, DB_PATH)
@@ -1958,10 +1960,12 @@ import api_files  # noqa: E402
 import api_services  # noqa: E402
 import api_dashboard  # noqa: E402
 import api_lock  # noqa: E402
+import api_agents  # noqa: E402
+import agent_receive  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
               api_integrations, api_ai, api_more, api_files, api_services, api_plex,
-              api_dashboard, api_lock):
+              api_dashboard, api_lock, api_agents):
     app.include_router(_area.router)
 
 import api_updater  # noqa: E402

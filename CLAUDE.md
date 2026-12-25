@@ -33,8 +33,8 @@ python -m venv .venv
 for f in frontend/js/*.js; do node --input-type=module --check < "$f"; done
 ```
 
-On Windows use `.venv\Scripts\`, add `--ignore=tests/test_restore.py`, and expect two failures that the original
-code also has there.
+On Windows use `.venv\Scripts\`, set `PYTHONUTF8=1`, add `--ignore=tests/test_restore.py`, and expect two failures
+that the original code also has there.
 
 Before starting the app on a developer machine, write a `backend/services.local.json` of your own: the shipped
 `services.json` points at private network addresses and the app probes whatever is listed.

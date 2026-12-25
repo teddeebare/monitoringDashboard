@@ -1,6 +1,6 @@
 # Plan: a new agent that discovers hardware and is configured from the dashboard
 
-Status: a plan, nothing built. It is written to be argued with. Section 9 lists what is decided and what is open.
+Status: a plan, partly built (the agent reads a Linux machine's hardware, joins over HTTPS and reports live). It is written to be argued with. Section 9 lists what is decided and what is open.
 
 ## 1. Why
 
@@ -26,8 +26,8 @@ coverage, distribution and control.
 ## 2. What it should do
 
 1. **Discover.** After install, walk the machine and list every sensor, device and counter it can read.
-2. **Wait.** Report what it found and do nothing else until the dashboard says what to collect.
-3. **Collect what it is told, at the interval it is told.** Nothing more, nothing fixed in code.
+2. **Offer.** Report which of its modules can run there. Nothing private runs until it is allowed (section 4a).
+3. **Run what is switched on,** each part at its own rhythm. The dashboard chooses which readings are tracked.
 4. **Stay local.** An agent reads the machine it is installed on and nothing else. It never goes looking for
    other machines. Devices that cannot run an agent are read by a separate poller program (section 5).
 5. **Keep working when the dashboard is away,** and send what it missed afterwards.
@@ -38,9 +38,9 @@ coverage, distribution and control.
 Rust fits a long-running agent that reads hardware. It has no garbage collector and no runtime, so memory use is
 small and steady. Its compiler rules out the memory bugs (use after free, data races) that plague this kind of
 program in C. Static builds for `x86_64`, `aarch64` and `armv7` are routine, and a stripped agent is a few
-megabytes. The `sysinfo`, `procfs`, `nix`, `windows`, `nvml-wrapper`, `bollard` (Docker) and SNMP/HTTP crates
-cover most of what is needed. Where there is no crate, a collector can call the same command-line tool the
-classic agent does, as a fallback.
+megabytes. So far the collectors read the kernel directly and use none of the hardware crates there are, which
+keeps them small and their behaviour our own. A module runs another program only where nothing else can answer
+(section 4a).
 
 Honest limits: Rust does not make logic errors or slow leaks (a cache that only grows) impossible, only memory
 corruption. It is slower to write than Go, and its hardware crates are fewer. The design below keeps each
@@ -51,11 +51,12 @@ anyone can use it without the dashboard and the dashboard does not carry its bui
 Apache-2.0. Crate layout (a Cargo workspace), so the core
 can be reused outside this project:
 
-- `core`: the sensor model, scheduler, buffer, transport, configuration and self-update. No hardware code.
-- `collectors/*`: one crate per source (`hwmon`, `smart`, `net`, `docker`, `ipmi` (in-band only), `ups`, ...).
-- `agent`: the binary that wires them together; `simulator`: a fake agent for testing the server and pages.
-  The protocol description and its test fixtures live here too. This repository keeps a small simulator of its
-  own for the dashboard's tests.
+- `core`: the sensor model, how collectors are run, and the agent's states. No hardware code.
+- `link`: the machine's key, TLS to one certificate, and signed requests.
+- `collectors/*`: one crate per source (`hwmon`, `powercap`, `ipmi` (in-band only), `system`, `disk`, `net`; more
+  to come).
+- `agent`: the binary that wires them together. The protocol description and the recordings of real machines that
+  the tests read live here too.
 
 The poller (section 5) is its own repository, `wyrmwatch-snmpagent`, which depends on `wyrmwatch-core` so that
 both speak the same format. The repositories are
@@ -90,6 +91,88 @@ Readings are sent often.
 
 The classic agent's reports are mapped onto the same model by the server (section 6), so the pages need only
 one model.
+
+## 4a. Modules: choosing what an agent does
+
+There is far more on a running machine than one fixed report, and much of it does not need constant figures. So
+the agent is made of **modules**, and each one says:
+
+- whether it can run on this machine, and if not, why;
+- what it needs, such as root or a driver;
+- its rhythm (below);
+- what it costs, as timed by the agent itself;
+- whether what it reads is private;
+- whether it is on by default.
+
+Modules are compiled into the agent and switched on or off. There are no loadable plugins: outside code in a
+program running as root is too big a risk. Anyone wanting something else writes their own agent against the
+protocol.
+
+**Choosing** happens at two levels:
+
+1. Which modules run on a machine: a checklist on the Agents page.
+2. Within a module, each reading is **tracked** (stored, up to a limit per machine), **live** (shown, never
+   saved) or **ignored**.
+
+A private module must also be allowed on the machine itself, by someone with root there, so a dashboard that has
+been taken over cannot switch it on.
+
+| Module | What it reads | Default | Built |
+|---|---|---|---|
+| sensors | temperatures, fans, voltages (`hwmon`) | on | yes |
+| power | energy counters (RAPL), batteries | on | counters only |
+| management controller | iLO, iDRAC or BMC over IPMI, and its event log | on | not the log |
+| processor | time in each mode, clocks, throttling, load | on | yes |
+| memory | use, and errors on each module | on | yes |
+| storage | drive traffic, RAID, ZFS, filesystems, how fast network shares answer | on | not the shares |
+| network | traffic, errors, links, TCP and UDP counts | on | yes |
+| drive health | SMART and NVMe wear, SAS link errors, drive bay fault lights | on | no |
+| network cards | driver and firmware, duplex, below top speed, the driver's error counters, optics, bonds and VLANs | on | no |
+| expansion cards | PCI Express errors and link speed | on | errors only |
+| graphics | NVIDIA, Intel and AMD: load, memory, video encoder and decoder load, temperature, power | on | only what `hwmon` shows |
+| inventory | BIOS and firmware versions, memory modules, serial numbers | on | no |
+| system health | failed services, reboot needed, whether the clock is in sync | on | no |
+| updates | operating system updates waiting | on | no |
+| kernel errors | disk errors, link resets, processor faults, overheating | on | no |
+| workloads | processor, memory and disk used by each service and container, from the kernel | off, private | no |
+| processes | the busiest, and any that are stuck | off, private | no |
+
+**Rhythms.** Not everything is a figure to send every few seconds.
+
+| Rhythm | For | Examples |
+|---|---|---|
+| every 10 seconds | figures that keep moving | temperatures, load, traffic |
+| hourly or daily | slow to change, or costly to read | drive health, updates |
+| when it changes | facts and states | firmware, link speed, failed services |
+| as it happens | events | a kernel error, a drive removed |
+| while someone is looking | bulky or private | processes, detail for each container |
+
+A reading that is not tracked is only needed while someone is looking, so it is sent then and not otherwise. That
+is also what keeps traffic small: every reading of a large server, every 10 seconds, is about 0.7 GB a day.
+
+**Silence must not look like all is well.** The agent checks in every 30 seconds, every figure shows when it was
+last read, a change or an event is kept until the dashboard confirms it has it, and anything serious is sent at
+once, whatever its module's rhythm.
+
+**Three kinds of data.** *Readings* are figures at a time. *Inventory* is facts that rarely change, and a change
+is itself worth noting (a drive was replaced). *Events* are things that happened, with a time, a severity and the
+device. Only tracked readings are stored; events and changes of inventory are stored too, for a time set in
+Settings (proposed).
+
+**Other programs.** Modules read the kernel and the hardware directly and run nothing. The exception known so far
+is updates, which only the package manager can answer. A module may run a program only when the program and its
+arguments are fixed in the module's own code; nothing from the dashboard or a file becomes part of the command
+(proposed).
+
+**Graphics cards.** NVIDIA matters because it is in common use. Its driver puts
+nothing in `hwmon`: the figures come from NVIDIA's library (NVML) or its `nvidia-smi` tool. A static binary
+cannot load that library, so the module runs `nvidia-smi` with a fixed query, once, left running, which makes it
+the second case of running a program. Intel's video engine load, which is what transcoding uses, can be read from
+the kernel's performance counters. NVIDIA support needs recordings from a machine that has one.
+
+**Order.** First the framework itself: modules declared and chosen, rhythms, events and inventory. Then drive
+health, then kernel errors, then the rest. Workloads and processes wait until a module can be allowed on the
+machine.
 
 ## 5. Sources to cover
 
@@ -138,8 +221,8 @@ The credentials a polled device needs are secrets. See section 7.
 
 ## 6. How data moves
 
-The agent only makes outbound requests. There are no inbound ports. It keeps working on private HTTP, as the
-classic agent does, and it works behind a reverse proxy.
+The agent only makes outbound requests. There are no inbound ports. It always uses HTTPS, to a port of the
+dashboard's own.
 
 **States.** An agent is always in one of these, and the dashboard shows which:
 
@@ -148,6 +231,8 @@ classic agent does, and it works behind a reverse proxy.
 2. **Discovered**: approved. It has walked the hardware and sent the catalogue. It collects nothing yet.
 3. **Configured**: the admin has chosen sensors and intervals in the dashboard (or applied a profile).
 4. **Running**: it collects and sends. The admin can pause it, which returns it to Discovered.
+
+With modules on by default (section 4a) an approved agent can start at once, so states 2 and 3 may fold into one.
 
 Always on, in every state: a heartbeat, its version and capabilities, its own health, and update checks.
 Without that the dashboard could not tell "not started" from "broken".
@@ -161,14 +246,15 @@ Without that the dashboard could not tell "not started" from "broken".
 | agent to dashboard | sample batches: `[id, time, value]` grouped by sensor | every 10 to 15 s, each sensor at its own interval |
 | dashboard to agent | configuration: sensors on and the interval for each | when it changes; the agent asks for it with its heartbeat |
 | dashboard to agent | commands: re-scan, pause, check now, update | with the heartbeat reply |
+| agent to dashboard | modules, inventory and events (section 4a) | on change, or as they happen |
 
-**Transport.** JSON over HTTP(S) POST, compressed, in batches. It is the simplest thing that works through
-proxies and signed private HTTP, it is easy to read when something goes wrong, and at homelab scale it is
-cheap. A binary format or a streaming connection can come later without changing the model.
+**Transport.** JSON over HTTPS, in batches, compressed once that is built. It is the simplest thing that works
+through proxies, it is easy to read when something goes wrong, and at homelab scale it is cheap. A binary
+format or a streaming connection can come later without changing the model.
 
-**Not losing data.** The agent keeps a bounded on-disk buffer (for example 24 hours). If the dashboard is
-unreachable it keeps collecting and sends the backlog afterwards with the original timestamps. The dashboard
-ignores a sample it already has.
+**Not losing data.** If the dashboard is unreachable the agent keeps the tracked readings in memory, within a
+fixed size, and sends them afterwards with the original timestamps. It writes no readings to disk, so a restart
+during an outage loses them. The dashboard ignores a sample it already has.
 
 **Storage on the dashboard.** Every enabled sensor at a short interval would grow the database quickly, so
 each sensor has its own interval and the history is thinned as it ages. Defaults, all changeable in Settings:
@@ -212,8 +298,8 @@ The classic agent's paths are kept for good, not only until the new agent catche
   the dashboard (the router password is stored plainly today) and sent to the poller that polls that device,
   and to nothing else. An agent never receives one. Where the poller is not on the dashboard's machine they
   travel over HTTPS only.
-- **Configuration is signed** by the dashboard and checked by the agent, so a machine in the middle cannot
-  change what an agent runs.
+- **The agent knows its dashboard.** It accepts only the certificate whose fingerprint it was given when it
+  joined, so a machine in the middle can neither read nor change what passes.
 - **Least privilege.** Reading most sensors needs little. Where root is needed (SMART, IPMI) the Linux unit
   grants those capabilities and sandboxes everything else instead of running a root process with no limits.
 - **Signed releases.** The agent runs as root on every machine, so it must only ever install a file you made.
@@ -223,16 +309,14 @@ The classic agent's paths are kept for good, not only until the new agent catche
   should have a passphrase before the first agent release, because whoever holds it can run code as root on
   every agent.
 - **Keys belong to the user.** Agent keys are made at install and can be replaced from the dashboard. The
-  dashboard's configuration-signing key is the owner's, and nothing is sent to anyone else. Signing proves who
-  sent a message; it does not hide it, so confidentiality over an untrusted network comes from HTTPS.
+  dashboard's certificate and its key are the owner's, and nothing is sent to anyone else.
 - **Collectors run no command from the dashboard.** The dashboard picks from a fixed list of what the agent can
   read; it cannot send the agent a shell command.
 
 ### An agent on the dashboard's own machine
 
-This works over the loopback address (`127.0.0.1`). Traffic on loopback never leaves the machine, so plain
-HTTP there is safe, and it is the same code path as any other agent. Enrolment still needs an admin's
-approval. Optionally the agent can use a local socket instead, which lets the dashboard see that the caller is
+This works over the loopback address (`127.0.0.1`), with HTTPS like any other agent, so there is one code
+path and no exception to get wrong. Enrolment still needs an admin's approval. Optionally the agent can use a local socket instead, which lets the dashboard see that the caller is
 root on the same machine and approve it automatically; any other local program would still need approval.
 
 ## 8. Platforms
@@ -268,6 +352,9 @@ Made:
   The dashboard side stays in this repository; the protocol is described in the agent repository.
 - **Open to everyone.** Anyone, upstream included, may use and build on it.
 - **Retention:** the defaults in section 6, set in Settings.
+- **Encrypted from the start:** HTTPS with TLS 1.3 only, to a certificate the agent is given when it joins.
+- **The dashboard chooses.** Only tracked readings are stored; the rest are shown live and never saved.
+- **Modules,** each with its own rhythm, chosen for each machine (section 4a).
 - **Signing:** the existing release key and trusted-signers file, extended to agent releases (section 7).
 - **Agents stay local.** An agent reads only the machine it is on. Reading other devices over the network
   (SNMP for the NAS, later IPMI or Redfish) is a separate program, the poller (section 5), which also runs
@@ -289,6 +376,8 @@ Still open:
 2. **The poller's SNMP library.** The `snmp2` crate is the likely choice; it has to be checked against what the
    Synology and other devices actually answer. SNMP version 3 is preferred over version 2c, whose community
    string crosses the network in the clear.
+3. **Running the package manager** for the count of updates, under the rule in section 4a.
+4. **Events:** how long they are kept, and whether the agent must hold unsent ones through a restart.
 
 ## 10. Phases
 
@@ -317,6 +406,9 @@ Measured on the default profile, per machine, and checked in CI:
 
 - under 10 MB resident, under 0.5 percent of one core on average;
 - an agent that is paused or unconfigured costs almost nothing;
-- a 24-hour outage loses no samples;
+- a 24-hour outage loses no tracked samples, unless the agent restarts;
 - adding a source means adding one collector crate and a fixture, with no change to the protocol, the server
   or the pages.
+
+Measured on the ProLiant on 2026-12-25, with everything sent every 10 seconds: 2.4 MB and about 0.5 percent of
+one core. Nothing checks this in CI yet.

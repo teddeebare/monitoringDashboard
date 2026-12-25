@@ -24,6 +24,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
 | **[Frontend System & UI](docs/FRONTEND_SYSTEM.md)** | Design tokens, HTML5 Canvas charts & sparklines, Web Audio API sci-fi alarm chime, and hysteresis alerting. |
 | **[Production Deployment](docs/DEPLOYMENT_GUIDE.md)** | Production setup on Linux/Windows, systemd services, Nginx reverse proxy with SSE buffering, and security hardening. |
 | **[Troubleshooting & Diagnostics](docs/TROUBLESHOOTING.md)** | Step-by-step diagnostic guide for connection issues, authentication resets, sensor permissions, and audio policies. |
+| **[Plan for a new agent](docs/AGENT_PLAN.md)** | A second, compiled agent that reads hardware directly, under construction in [wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent). |
 
 ---
 

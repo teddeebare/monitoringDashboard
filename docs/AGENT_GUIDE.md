@@ -1,5 +1,8 @@
 # 🤖 Agent Guide & Hardware Telemetry
 
+> This guide is for the classic agent, `agent/agent.py`. A second agent, written in Rust, is being built beside
+> it: see [the plan](AGENT_PLAN.md). It is not ready to replace this one.
+
 The Wyrmwatch agent (`agent/agent.py`) is a lightweight, portable Python script designed to run as a low-overhead background daemon on each monitored machine. It extracts deep hardware telemetry, power draw, container states, storage throughput, and pending updates across Linux, Windows, and macOS.
 
 ---
