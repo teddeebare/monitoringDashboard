@@ -3,11 +3,11 @@ schedule anything: DB-IP's free "IP to City Lite", a new file each month.
 
 The server fetches it when it has no database at all, then looks daily for a
 newer month's file. It only ever refreshes its own copy in backend/geoip/: a
-database that comes from elsewhere (HOMELAB_GEOIP, CrowdSec's GeoLite2) is left
+database that comes from elsewhere (WYRMWATCH_GEOIP, CrowdSec's GeoLite2) is left
 in charge. Downloading sends no address that the dashboard knows about; db-ip.com
 sees only that this server asked for the file.
 
-HOMELAB_GEOIP_DOWNLOAD=off stops it, for a server with no way out or an owner
+WYRMWATCH_GEOIP_DOWNLOAD=off stops it, for a server with no way out or an owner
 who would rather not have it contact anyone.
 """
 
@@ -20,6 +20,7 @@ import urllib.request
 from typing import Optional
 
 import geo
+from envvars import env
 
 URL = "https://download.db-ip.com/free/{name}.gz"
 FIRST_CHECK = 20            # seconds after start
@@ -30,7 +31,7 @@ CHUNK = 1024 * 1024
 
 
 def enabled() -> bool:
-    return os.environ.get("HOMELAB_GEOIP_DOWNLOAD", "").strip().lower() not in ("off", "no", "false", "0")
+    return env("GEOIP_DOWNLOAD", "").strip().lower() not in ("off", "no", "false", "0")
 
 
 def month_names(kind: str, today: datetime.date) -> list:

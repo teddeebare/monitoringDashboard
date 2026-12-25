@@ -19,9 +19,9 @@ import audit
 import certcheck
 import crowdsec
 import dnscheck
+import drives
 import geo
 import alerting
-import scrutiny
 
 import main
 
@@ -35,74 +35,59 @@ async def get_disk_forecasts(current_user: str = Depends(main.get_current_user))
     "full_at", "rate_per_day", "based_on_hours"}}}, refreshed hourly."""
     return main.known_forecasts()
 
-def _drive_view(drive: dict) -> dict:
-    return {**drive, "node": scrutiny.match_host(drive["host"], list(main.devices))}
-
 @router.get("/api/drives")
 async def get_drives(current_user: str = Depends(main.get_current_user)):
-    """Drive health as Scrutiny last reported it; "node" is the dashboard node
-    the drive's host ID matched, or null."""
-    settings = await asyncio.to_thread(scrutiny.read_settings, main.DB_PATH)
-    return {"status": main.scrutiny_status.public(), "url": settings["url"] if scrutiny.ready(settings) else "",
-            "drives": [_drive_view(d) for d in main.scrutiny_status.drives]}
+    """Every drive the agents read, problems first (drives.py), and the nodes
+    that could not read theirs."""
+    trends = await asyncio.to_thread(drives.read_trends, main.DB_PATH)
+    return {"status": main.drive_health.status(), "problems": main.drive_health.problems(),
+            "drives": main.drive_health.view(trends)}
+
+def _drive_named(payload: dict):
+    node, key = payload.get("node"), payload.get("id")
+    if not isinstance(node, str) or not isinstance(key, str):
+        raise HTTPException(status_code=400, detail="Give the drive's node and id")
+    record = (main.drive_health.records.get(node) or {}).get(key)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unknown drive")
+    return node, key, f"{node} {drives.device(record['data'].get('name') or '')}"
+
+@router.post("/api/drives/accept")
+async def accept_drive(payload: dict, request: Request, current_user: str = Depends(main.require_admin)):
+    """{"node": "griffin", "id": "0x5000...", "accepted": true}: take its counters
+    as they are, so it alerts only when they get worse. false undoes that."""
+    accepted = payload.get("accepted", True)
+    if not isinstance(accepted, bool):
+        raise HTTPException(status_code=400, detail="accepted must be true or false")
+    node, key, name = _drive_named(payload)
+    main.drive_health.accept(node, key, accepted)
+    if accepted:
+        for alert in (f"drive:{node}:{key}", f"drive:{node}:{key}:warn"):
+            await main.handle_alert_events(main.alert_engine.dismiss(time.time(), alert))
+    await main.audit_event(request, "drives_changed", username=current_user, actor=current_user,
+                           detail=f"{name}: {'accepted as it is' if accepted else 'judged from zero again'}")
+    await main.check_drives_now()
+    return {"status": "ok"}
+
+@router.post("/api/drives/remove")
+async def remove_drive(payload: dict, request: Request, current_user: str = Depends(main.require_admin)):
+    """{"node", "id"}: stop watching a drive that is no longer there."""
+    node, key, name = _drive_named(payload)
+    if not main.drive_health.remove(node, key):
+        raise HTTPException(status_code=409, detail="That drive is still being reported")
+    for alert in (f"drive:{node}:{key}", f"drive:{node}:{key}:warn"):
+        await main.handle_alert_events(main.alert_engine.dismiss(time.time(), alert, "no longer watched"))
+    await main.audit_event(request, "drives_changed", username=current_user, actor=current_user,
+                           detail=f"{name}: no longer watched")
+    await main.check_drives_now()
+    return {"status": "ok"}
 
 def no_login_in_link(url: str):
-    """Scrutiny's and Dozzle's addresses are shown to every signed-in account,
-    viewers included, as links: a user:password@ in one would be shown too."""
+    """Dozzle's address is shown to every signed-in account, viewers included,
+    as a link: a user:password@ in it would be shown too."""
     if "@" in urllib.parse.urlsplit(url.strip()).netloc:
         raise HTTPException(status_code=400, detail="Leave the user name and password out of the address: "
                                                     "every account, read-only ones too, is shown it as a link")
-
-def _scrutiny_fields(payload: dict) -> dict:
-    out = {}
-    if "enabled" in payload:
-        if not isinstance(payload["enabled"], bool):
-            raise HTTPException(status_code=400, detail="enabled must be true or false")
-        out["enabled"] = payload["enabled"]
-    if "url" in payload:
-        url = payload["url"]
-        if not isinstance(url, str) or len(url) > 300 or not (
-                url.strip() == "" or (url.strip().startswith(("http://", "https://"))
-                                      and urllib.parse.urlsplit(url.strip()).hostname)):
-            raise HTTPException(status_code=400, detail="Scrutiny's URL must start with http:// or https://")
-        no_login_in_link(url)
-        out["url"] = url.strip().rstrip("/")
-    return out
-
-@router.get("/api/settings/scrutiny")
-async def get_scrutiny_settings(current_user: str = Depends(main.require_admin)):
-    return await asyncio.to_thread(scrutiny.read_settings, main.DB_PATH)
-
-@router.put("/api/settings/scrutiny")
-async def set_scrutiny_settings(payload: dict, request: Request, current_user: str = Depends(main.require_admin)):
-    """{"enabled": true, "url": "http://192.168.0.105:8080"}: the fields present change."""
-    change = _scrutiny_fields(payload)
-    async with main._scrutiny_settings_lock:
-        def apply():
-            settings = scrutiny.read_settings(main.DB_PATH)
-            changed = [k for k, v in change.items() if settings.get(k) != v]
-            settings.update(change)
-            scrutiny.write_settings(main.DB_PATH, settings)
-            return settings, changed
-        settings, changed = await asyncio.to_thread(apply)
-    if changed:
-        await main.audit_event(request, "scrutiny_changed", username=current_user, actor=current_user,
-                          detail=", ".join(changed))
-        await main.poll_scrutiny()
-    return settings
-
-@router.post("/api/scrutiny/test")
-async def test_scrutiny(payload: dict, current_user: str = Depends(main.require_admin)):
-    """Read Scrutiny at the typed URL (or the saved one): {"ok": true, "drives": 4, "failing": 0}."""
-    url = _scrutiny_fields({"url": payload.get("url") or ""}).get("url") \
-        or (await asyncio.to_thread(scrutiny.read_settings, main.DB_PATH))["url"]
-    if not url:
-        raise HTTPException(status_code=400, detail="Enter Scrutiny's URL first")
-    try:
-        drives = scrutiny.parse(await asyncio.to_thread(scrutiny.fetch_summary, url))
-    except scrutiny.ScrutinyError as e:
-        raise HTTPException(status_code=502, detail=str(e))
-    return {"ok": True, "drives": len(drives), "failing": sum(d["failing"] for d in drives)}
 
 # --- Network checks: DNS, certificates, VPN -------------------------------------------
 

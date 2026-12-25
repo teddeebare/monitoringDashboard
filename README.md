@@ -24,6 +24,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
 | **[Frontend System & UI](docs/FRONTEND_SYSTEM.md)** | Design tokens, HTML5 Canvas charts & sparklines, Web Audio API sci-fi alarm chime, and hysteresis alerting. |
 | **[Production Deployment](docs/DEPLOYMENT_GUIDE.md)** | Production setup on Linux/Windows, systemd services, Nginx reverse proxy with SSE buffering, and security hardening. |
 | **[Troubleshooting & Diagnostics](docs/TROUBLESHOOTING.md)** | Step-by-step diagnostic guide for connection issues, authentication resets, sensor permissions, and audio policies. |
+| **[Plan for a new agent](docs/AGENT_PLAN.md)** | A second, compiled agent that reads hardware directly, under construction in [wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent). |
 
 ---
 
@@ -31,6 +32,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
 
 - **🌐 Push-Based Telemetry**: Client nodes push telemetry outbound every 5 seconds. Seamlessly operates through NATs, firewalls, and VPN tunnels without requiring open inbound ports on monitored hosts.
 - **⚡ Real-Time SSE Streaming**: Live updates stream directly into your browser over an efficient persistent HTTP Server-Sent Events connection.
+- **Automatic navigation** — Media, Music, AI, Health and Network appear when they have configured integrations or relevant agent reports. Disabled panels skip their requests and polling. A configured service stays visible during an outage. Security includes your signed-in sessions. Admins can connect integrations in Settings. Navigation refreshes after saving settings, when returning to a tab and once a minute while visible.
 - **🎨 Zero-Build Modern UI**: Built with vanilla ES6 JavaScript modules, HTML5 Canvas, and a token-driven CSS architecture. Zero `npm build`, Webpack, or framework bloat required.
 - **🔒 Multi-Layer Security**:
   - Administrative access secured with **PBKDF2-HMAC-SHA256** password hashing and 14-day bearer session tokens.
@@ -54,7 +56,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
   - **Failed systemd services**: each Linux agent reports units in the failed state; one failed for a minute alerts ("griffin: restic-backup.service failed") and shows in the node's details, where a unit that is expected to fail can be ignored.
   - **Check for updates now**: one button on the Devices page asks every machine to check its OS packages and container images at once, and shows when each has answered.
   - **Disk-full forecast**: each disk is sampled hourly; from a week's trend it says "full in about 16 days (+3 GB/day)", and alerts a week ahead.
-  - **Drive health from [Scrutiny](https://github.com/AnalogJ/scrutiny)**: each drive's SMART verdict under its node and on the Health page (connect it under Settings), with an alert when one fails. Read-only; Scrutiny keeps doing the collecting.
+  - **Drive health**: each Linux and Windows agent reads its drives' SMART counters every 6 hours, without waking a sleeping one. Verdicts show under the node and on the Health page, with an alert when a drive fails or shows wear or errors. **Accept** a known problem to hear only if it gets worse.
   - **Immich** (Media page): a frame of random photos from your timeline, a new one every 30 seconds with where and when it was taken, in three sizes (S, M, L), beside the library's size, its storage and what its job queues are working on, and **On this day**: Immich's own memories for today's date, a row of photos per year, any of which can be shown in the frame. Connect it under Settings with an API key; the address and key stay in the dashboard's database, never in a file. Alerts when Immich refuses the key, or a queue has jobs waiting and none running for half an hour.
   - **Downloads** (Media page): each Arr app's health checks and the queue items that need attention (Sonarr, Radarr, Lidarr, Readarr, Whisparr, Prowlarr, Bazarr), and qBittorrent's speeds, connection and downloads. Alerts on a health warning that lasts, an import stuck for an hour, a download stalled for hours (6 by default), or qBittorrent losing its connection.
   - **Jellyfin** (Media page, in its own box after Immich): who is playing what, whether it plays directly or transcodes (with or without hardware, and why), and what was added recently.
@@ -67,7 +69,7 @@ For exhaustive technical guides, please refer to the dedicated documentation sui
   - **Network checks** (Health page):
     - **DNS health**: every 5 minutes each DNS server is asked for a name and its answer compared with the address you expect, alerting after two bad checks. For AdGuard Home it also shows queries, % blocked, top clients and blocked domains, and alerts when protection stays off.
     - **Certificate expiry**: every https:// service URL plus extra hosts, every 6 hours. Hosts sharing a certificate are grouped; alerts 14 days ahead (configurable), critical in the last 3, and at once for an expired or wrong-name certificate. Self-signed ones are listed, never alerted.
-    - **VPN leak check**: agents compare the public address seen inside each gluetun container (or those named in `HOMELAB_VPN_CONTAINERS`) with the machine's own every 5 minutes and list the containers it carries. A match is a leak and alerts at once; no tunnel alerts after 10 minutes.
+    - **VPN leak check**: agents compare the public address seen inside each gluetun container (or those named in `WYRMWATCH_VPN_CONTAINERS`) with the machine's own every 5 minutes and list the containers it carries. A match is a leak and alerts at once; no tunnel alerts after 10 minutes.
   - **NVIDIA GPU Monitoring**: Auto-detects NVIDIA cards with utilization, VRAM usage, temperature and wattage, and (from `nvidia-smi`) power against its limit, fan, clocks, the video encoder and decoder, the power state, driver and CUDA versions, whether it is slowing itself down and why, and each process on it with the container it runs in. Its load, VRAM and temperature are kept in the node's history, charted beside CPU, memory and network. A GPU slowing down from heat or a hardware brake for 10 minutes alerts; hitting its power limit under load does not.
   - **AI page**:
     - **[OmniRoute](https://github.com/diegosouzapw/OmniRoute)**: the providers your AI gateway routes to, drawn round it and coloured active, recent, failing or idle, and its latest requests (model, tokens in / cached / out, cache hit, tokens per second); tokens per day for two weeks, split by model, with the cost; and each provider's quotas, with how much is left and when it resets (a quota nearly used is an alert, on the Alerts page only unless Settings says otherwise). Read with a read-only access token every 30 seconds. A provider failing for 15 minutes alerts. Requests are shown to admins unless Settings shares them.
@@ -124,7 +126,7 @@ sequenceDiagram
 ```text
 ├── agent/
 │   ├── agent.py                  # Portable metric collection script
-│   ├── homelab-agent.service     # Systemd service unit template for Linux
+│   ├── wyrmwatch-agent.service     # Systemd service unit template for Linux
 │   └── requirements.txt          # Agent dependencies (psutil)
 ├── backend/
 │   ├── main.py                   # FastAPI app, shared state, background workers & static file server
@@ -149,7 +151,7 @@ sequenceDiagram
 │   ├── report_shape.py           # Checks each agent report's fields on arrival
 │   ├── history.db                # SQLite database (auto-created on startup)
 │   ├── services.json             # Monitored self-hosted web applications
-│   ├── homelab-dashboard.service # Systemd service unit template for central server
+│   ├── wyrmwatch.service # Systemd service unit template for central server
 │   └── requirements.txt          # Server dependencies (fastapi, uvicorn)
 ├── frontend/
 │   ├── index.html                # Devices and hardware monitoring view
@@ -276,7 +278,7 @@ After changes are merged, run this on each node (the dashboard server and every 
 ```bash
 sudo ./scripts/update.sh
 ```
-It pulls, updates Python packages, and restarts whichever of `homelab-dashboard` and `homelab-agent` runs there, even when there was nothing new to pull, so a service never keeps running old code after an earlier `git pull`. `--branch <name>` tries a branch before it is merged. If the server is running older code than its checkout, the dashboard shows a banner saying so.
+It pulls, updates Python packages, and restarts whichever of `wyrmwatch` and `wyrmwatch-agent` runs there, even when there was nothing new to pull, so a service never keeps running old code after an earlier `git pull`. `--branch <name>` tries a branch before it is merged. If the server is running older code than its checkout, the dashboard shows a banner saying so.
 
 ---
 
@@ -316,14 +318,14 @@ If no ping arrives in time you get "<name> is late"; a `/fail` ping alerts at on
 
 Everything the dashboard knows (history, settings, notification tokens, logins) is one SQLite file, `backend/history.db`. Another node's agent can keep nightly copies of it, so losing the dashboard's disk loses nothing. On the node that keeps them (e.g. `haziq-apu2`), after `sudo ./scripts/update.sh`:
 ```bash
-sudo ./scripts/install-agent.sh --backup-dir /var/backups/homelab-dashboard --backup-key <key>
+sudo ./scripts/install-agent.sh --backup-dir /var/backups/wyrmwatch --backup-key <key>
 ```
-The command, with the backup key filled in, is under **Settings → Backup**. Each night after 03:00 (and straight away if today's copy is missing) the agent downloads a snapshot, checks its checksum and that it is a readable database, keeps the newest 14 as `homelab-dashboard-YYYY-MM-DD.db.gz`, and reports back. The reports feed a built-in check-in, *Dashboard backup to <node>*, so a failed backup alerts at once and a missing one after 26 hours. The backup key only reads snapshots; the shared agent key cannot. `--backup-dir none` turns it off, and **Download a backup now** saves a copy from the browser after asking for your password.
+The command, with the backup key filled in, is under **Settings → Backup**. Each night after 03:00 (and straight away if today's copy is missing) the agent downloads a snapshot, checks its checksum and that it is a readable database, keeps the newest 14 as `wyrmwatch-YYYY-MM-DD.db.gz`, and reports back. The reports feed a built-in check-in, *Dashboard backup to <node>*, so a failed backup alerts at once and a missing one after 26 hours. The backup key only reads snapshots; the shared agent key cannot. `--backup-dir none` turns it off, and **Download a backup now** saves a copy from the browser after asking for your password.
 
 To restore, copy a backup to the dashboard server and, from its checkout:
 ```bash
-./scripts/restore.sh --check homelab-dashboard-2026-10-24.db.gz   # the drill: proves it restores, changes nothing
-sudo ./scripts/restore.sh homelab-dashboard-2026-10-24.db.gz
+./scripts/restore.sh --check wyrmwatch-2026-10-24.db.gz   # the drill: proves it restores, changes nothing
+sudo ./scripts/restore.sh wyrmwatch-2026-10-24.db.gz
 ```
 Both unpack it, run SQLite's integrity check and open it with the dashboard's own code before anything is touched. The restore then stops the dashboard, keeps the current database as `history.db.before-restore-<time>`, swaps the backup in and starts it again, going back to the kept one if it does not start. See the deployment guide, 5.1.
 
@@ -332,7 +334,7 @@ Both unpack it, run SQLite's integrity check and open it with the dashboard's ow
 ## 🛠️ Configuration & Tunables
 
 - **Alert Thresholds & Electricity Tariff**: Edit `frontend/js/config.js` to customize CPU/GPU trip points and recovery points, and `TARIFF` for your time-of-use electricity prices (peak and off-peak $/kWh as printed on the bill, peak hours and months, and GST). The running cost uses this month's peak/off-peak blend.
-- **Virtual Machines**: VMs are detected automatically and left out of the lab power and running cost, since their power is either already in the host's reading or (for cloud instances) not on your bill. Override with `HOMELAB_IS_VM=yes|no` in the agent environment, or `--vm yes|no` / `-Vm yes|no` on the install scripts.
+- **Virtual Machines**: VMs are detected automatically and left out of the lab power and running cost, since their power is either already in the host's reading or (for cloud instances) not on your bill. Override with `WYRMWATCH_IS_VM=yes|no` in the agent environment, or `--vm yes|no` / `-Vm yes|no` on the install scripts.
 - **Arranging Cards**: Drag a node card by its grip handle to rearrange the board (or focus the grip and use the arrow keys). The order is remembered per browser; new nodes join at the end. Cards pack into the space beside taller ones instead of leaving gaps.
 - **Card Sizes**: The size button on each node card opens a menu of four sizes: **compact** (meters only), **normal** (meters and tiles), **with charts** (one column, plus the node's history charts) and **large** (two columns, with the charts, disks, network, GPU and containers inline). Sizes are remembered per browser. **Details** opens the drawer, at least half the window wide, with its sections side by side.
 - **Muting a Node**: Before working on a node, open it and pick **1 hour**, **4 hours** or **Until back online** at the top of its details. While it is muted, nothing new is sent for that node or for the services on it (matched by the address in their URL), and its card shows a muted badge; alerts already open can still resolve. *Until back online* lasts until the node has gone down and reported again, plus 10 minutes for its containers and services to start (24 hours at most). When a mute ends, anything still wrong alerts as usual.

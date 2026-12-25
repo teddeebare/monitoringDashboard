@@ -28,7 +28,6 @@ APPS = {
     "tdarr": ("Tdarr", "fa-gears", "Media"),
     "navidrome": ("Navidrome", "fa-music", "Media"),
     "backrest": ("Backrest", "fa-database", "General"),
-    "scrutiny": ("Scrutiny", "fa-database", "General"),
     "netalertx": ("NetAlertX", "fa-network-wired", "Network"),
     "speedtest": ("Speedtest Tracker", "fa-chart-line", "Network"),
     "omniroute": ("OmniRoute", "fa-server", "AI"),

@@ -7,6 +7,7 @@ import { copy } from './clipboard.js';
 import { mountAccount } from './account.js';
 import { mountLock } from './lock.js';
 import { mountThemeToggle } from './theme.js';
+import { hasPage, watchPages } from './capabilities.js';
 import { isAdmin } from './role.js';
 
 export function mountShell() {
@@ -21,6 +22,7 @@ export function mountShell() {
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
 
     mountNavigation();
+    watchPages();
 }
 
 function mountNavigation() {
@@ -69,6 +71,19 @@ function mountNavigation() {
                     </a>`).join('')}
             </div>`).join('')}
         </nav>`;
+
+    function syncLinks() {
+        for (const link of sidebar.querySelectorAll('nav a')) {
+            link.hidden = !hasPage(link.getAttribute('href').split('.')[0]);
+        }
+        for (const group of sidebar.querySelectorAll('.side-group')) {
+            group.hidden = !group.querySelector('a:not([hidden])');
+        }
+        const network = document.querySelector('main a[href="network.html"]');
+        if (network) network.hidden = !hasPage('network');
+    }
+    syncLinks();
+    window.addEventListener('navigation-change', syncLinks);
 
     const bar = document.querySelector('.topbar__inner');
     bar.insertAdjacentHTML('afterbegin', `
@@ -185,7 +200,7 @@ async function checkServerVersion() {
     }
     banner.innerHTML = `<i class="fa-solid fa-rotate"></i><span>The dashboard server is still running older
         code (${version.running}) than is installed (${version.installed}). On the server, run
-        <code>sudo ./scripts/update.sh</code> or <code>sudo systemctl restart homelab-dashboard</code>.</span>`;
+        <code>sudo ./scripts/update.sh</code> or <code>sudo systemctl restart wyrmwatch</code>.</span>`;
 }
 
 /** Reflect stream health in the topbar: connecting / live / down. */

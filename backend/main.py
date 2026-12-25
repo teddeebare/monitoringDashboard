@@ -19,12 +19,14 @@ from fastapi.staticfiles import StaticFiles
 
 import audit
 import autoservices
+from envvars import env
 import auth
 import lock
 import certcheck
 import checkins
 import crowdsec
 import dnscheck
+import drives
 import forecast
 import geo
 import geoip_update
@@ -34,7 +36,6 @@ import inventory
 import alerting
 import mutes
 import report_shape
-import scrutiny
 import immich
 import downloads
 import jellyfin
@@ -55,9 +56,9 @@ import statuspage
 import apiclient
 import sessions as session_store
 
-# HOMELAB_DB_PATH points the code at another copy: scripts/restore.sh opens
+# WYRMWATCH_DB_PATH points the code at another copy: scripts/restore.sh opens
 # a backup with it to prove this version can read it, without serving it.
-DB_PATH = os.environ.get("HOMELAB_DB_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.db")
+DB_PATH = env("DB_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.db")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def read_git_commit() -> str:
@@ -95,7 +96,7 @@ async def lifespan(_app):
     await shutdown_event()
 
 
-app = FastAPI(title="Home Lab Dashboard API", docs_url=None, redoc_url=None, openapi_url=None,
+app = FastAPI(title="Wyrmwatch API", docs_url=None, redoc_url=None, openapi_url=None,
               lifespan=lifespan)
 
 # The pages are served from this same origin, so no CORS: other websites'
@@ -124,14 +125,14 @@ SECURITY_HEADERS = [
 
 
 def report_only_networks(text: str) -> list:
-    """HOMELAB_REPORT_ONLY: addresses or networks ("192.0.2.7, 10.0.0.0/24")
+    """WYRMWATCH_REPORT_ONLY: addresses or networks ("192.0.2.7, 10.0.0.0/24")
     that may send a node's report and nothing else, for a server on the internet
     that should not reach the sign-in page even if someone breaks into it. A
     mistake in it stops the server rather than leaving that machine unlimited."""
     return [ipaddress.ip_network(part.strip()) for part in text.split(",") if part.strip()]
 
 
-REPORT_ONLY = report_only_networks(os.environ.get("HOMELAB_REPORT_ONLY", ""))
+REPORT_ONLY = report_only_networks(env("REPORT_ONLY", ""))
 
 
 def report_only(client) -> bool:
@@ -349,6 +350,7 @@ def init_db():
         authelia.create_tables(cursor)
         forecast.create_tables(cursor)
         inventory.create_tables(cursor)
+        drives.create_tables(cursor)
 
         existing = {row[1] for row in cursor.execute("PRAGMA table_info(power_log)")}
         for column in FLEET_COLUMNS:
@@ -649,7 +651,7 @@ async def ping_service(service: dict):
     def run() -> float:
         # Timed inside the worker so waiting for a free thread is not counted.
         start = time.time()
-        req = urllib.request.Request(url, headers={"User-Agent": "HomeLab-Dashboard-Monitor"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Wyrmwatch-Monitor"})
         try:
             with _service_opener.open(req, timeout=2.0) as response:
                 response.read(1)
@@ -1119,6 +1121,7 @@ async def alerts_round(state: dict) -> bool:
         ("VPN checks", lambda: handle_alert_events(alert_engine.check_vpn(time.time(), devices, VPN_DOWN_HELD))),
         ("Tailscale checks", lambda: handle_alert_events(alert_engine.check_tailscale(time.time(), devices))),
         ("hardware checks", hardware_now),
+        ("drive checks", check_drives_now),
         ("daily digest", maybe_send_digest),
         ("weekly report", lambda: maybe_send_weekly(time.time())),
         ("reminders", lambda: send_reminders(time.time())),
@@ -1798,37 +1801,20 @@ async def cert_check_loop():
             print(f"Error in certificate check loop: {e}")
         await asyncio.sleep(certcheck.POLL_EVERY)
 
-# --- Drive health from Scrutiny (scrutiny.py) ------------------------------------
+# --- Drive health (drives.py) ---------------------------------------
 
-scrutiny_status = scrutiny.Status()
-_scrutiny_settings_lock = asyncio.Lock()
-_scrutiny_poll_lock = asyncio.Lock()
+drive_health = drives.DriveHealth()
+_drive_save_lock = asyncio.Lock()
 
-async def poll_scrutiny():
-    async with _scrutiny_poll_lock:
-        now = time.time()
-        settings = await asyncio.to_thread(scrutiny.read_settings, DB_PATH)
-        if not scrutiny.ready(settings):
-            scrutiny_status.reset()
-        else:
-            scrutiny_status.configured = True
-            try:
-                summary = await asyncio.to_thread(scrutiny.fetch_summary, settings["url"])
-                scrutiny_status.succeeded(scrutiny.parse(summary), now)
-            except scrutiny.ScrutinyError as e:
-                scrutiny_status.failed(str(e), now)
-            except Exception as e:
-                scrutiny_status.failed(f"unexpected error: {e}", now)
-        await handle_alert_events(alert_engine.check_drives(now, scrutiny_status, list(devices),
-                                                            scrutiny.DOWN_AFTER))
+async def save_drive_health():
+    async with _drive_save_lock:
+        rows, log = drive_health.pending_save()
+        await asyncio.to_thread(drive_health.save, DB_PATH, rows, log, time.time())
 
-async def scrutiny_loop():
-    while True:
-        try:
-            await poll_scrutiny()
-        except Exception as e:
-            print(f"Error in Scrutiny loop: {e}")
-        await asyncio.sleep(scrutiny.POLL_EVERY)
+async def check_drives_now():
+    if drive_health.changed:
+        await save_drive_health()
+    await handle_alert_events(alert_engine.check_drives(time.time(), drive_health.view(), drive_health.unread))
 
 async def startup_event():
     init_db()
@@ -1838,6 +1824,7 @@ async def startup_event():
     load_power_history_from_db()
     load_devices_from_db()
     hardware.load(DB_PATH)
+    drive_health.load(DB_PATH)
     load_services_config()
     # Start the non-blocking background ping sweep
     asyncio.create_task(ping_background_loop())
@@ -1865,15 +1852,18 @@ async def startup_event():
     asyncio.create_task(explo_loop())
     asyncio.create_task(authelia_loop())
     asyncio.create_task(disk_forecast_loop())
-    asyncio.create_task(scrutiny_loop())
     asyncio.create_task(dns_check_loop())
     asyncio.create_task(cert_check_loop())
     asyncio.create_task(api_updater.check_loop())
+    agent_receive.listener.start(DB_PATH)
 
 async def shutdown_event():
+    await agent_receive.listener.close()
     # The loop only saves once a minute; keep the latest reports on a restart.
     await persist_devices_snapshot()
     await asyncio.to_thread(hardware.save, DB_PATH)
+    if drive_health.changed:
+        await save_drive_health()
 
 def _check_password(username: str, password: str) -> Optional[str]:
     """The stored username when the password is right, else None. Runs in a
@@ -1970,10 +1960,12 @@ import api_files  # noqa: E402
 import api_services  # noqa: E402
 import api_dashboard  # noqa: E402
 import api_lock  # noqa: E402
+import api_agents  # noqa: E402
+import agent_receive  # noqa: E402
 
 for _area in (api_accounts, api_checks, api_alerts, api_backups, api_nodes, api_media, api_downloads,
               api_integrations, api_ai, api_more, api_files, api_services, api_plex,
-              api_dashboard, api_lock):
+              api_dashboard, api_lock, api_agents):
     app.include_router(_area.router)
 
 import api_updater  # noqa: E402

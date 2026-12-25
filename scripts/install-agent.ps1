@@ -20,6 +20,9 @@
 .PARAMETER AtLogon
     Run the agent when the current user logs on, instead of at system startup
     as SYSTEM. Use this if the agent needs the interactive desktop session.
+
+.PARAMETER NoSmart
+    Do not check drive health, nor install smartmontools for it.
 #>
 [CmdletBinding()]
 param(
@@ -27,11 +30,14 @@ param(
     [Parameter(Mandatory = $true)][string]$Key,
     [int]$Interval = 5,
     [ValidateSet('auto', 'yes', 'no')][string]$Vm = 'auto',
-    [switch]$AtLogon
+    [switch]$AtLogon,
+    [switch]$NoSmart
 )
 
 $ErrorActionPreference = 'Stop'
-$TaskName = 'HomeLab Dashboard Agent'
+$TaskName = 'Wyrmwatch Agent'
+# The task's name before the project was renamed; replaced by the one above.
+$LegacyTaskName = 'HomeLab Dashboard Agent'
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not (New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole(
@@ -144,20 +150,52 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to install agent dependencies.' }
 & $venvPython -c 'import psutil' 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'psutil did not install correctly; the agent cannot run.' }
 
+# Drive health needs smartctl. Nothing else depends on it, so a failure here
+# only warns. A virtual machine has no drives of its own to read.
+function Test-Smartctl {
+    foreach ($base in $env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+        if ($base -and (Test-Path (Join-Path $base 'smartmontools\bin\smartctl.exe'))) { return $true }
+    }
+    return $false
+}
+function Test-VirtualMachine {
+    if ($Vm -ne 'auto') { return $Vm -eq 'yes' }
+    & $venvPython -c "import sys; sys.path.insert(0, sys.argv[1]); import agent; sys.exit(0 if agent.detect_vm() else 1)" $agentDir | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+if (-not $NoSmart -and -not (Test-Smartctl) -and -not (Test-VirtualMachine)) {
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host '==> Installing smartmontools (drive health; -NoSmart leaves it out)'
+        winget install --id smartmontools.smartmontools --exact --source winget --silent `
+            --accept-package-agreements --accept-source-agreements | Out-Null
+    }
+    if (-not (Test-Smartctl)) {
+        Write-Warning ('Drive health stays off until smartmontools is installed. Get it from ' +
+            'https://www.smartmontools.org, then restart the scheduled task.')
+    }
+}
+
 # The launcher carries the config, since Scheduled Tasks have no equivalent
 # of systemd's EnvironmentFile.
 Write-Host "==> Writing $launcher"
 @"
 @echo off
-set HOMELAB_SERVER_URL=$reportUrl
-set HOMELAB_AGENT_KEY=$Key
-set HOMELAB_INTERVAL=$Interval
-set HOMELAB_IS_VM=$Vm
+set WYRMWATCH_SERVER_URL=$reportUrl
+set WYRMWATCH_AGENT_KEY=$Key
+set WYRMWATCH_INTERVAL=$Interval
+set WYRMWATCH_IS_VM=$Vm
+set WYRMWATCH_SMART=$(if ($NoSmart) { 'off' } else { 'auto' })
 "$pythonw" "$(Join-Path $agentDir 'agent.py')"
 "@ | Set-Content -Path $launcher -Encoding ASCII
 
 # The launcher holds the shared agent key: restrict it to admins and SYSTEM.
 icacls $launcher /inheritance:r /grant:r 'BUILTIN\Administrators:(F)' 'NT AUTHORITY\SYSTEM:(F)' | Out-Null
+
+if (Get-ScheduledTask -TaskName $LegacyTaskName -ErrorAction SilentlyContinue) {
+    Write-Host "==> Replacing scheduled task '$LegacyTaskName' with '$TaskName'"
+    Stop-ScheduledTask -TaskName $LegacyTaskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $LegacyTaskName -Confirm:$false
+}
 
 Write-Host "==> Registering scheduled task '$TaskName'"
 $action = New-ScheduledTaskAction -Execute $launcher -WorkingDirectory $agentDir
@@ -202,7 +240,7 @@ if ($running) {
     Write-Host 'Reproduce the failure with output visible:'
     Write-Host "    cd `"$agentDir`""
     Write-Host "    `"$venvPython`" -u agent.py"
-    Write-Host '(set HOMELAB_SERVER_URL and HOMELAB_AGENT_KEY in that shell first)'
+    Write-Host '(set WYRMWATCH_SERVER_URL and WYRMWATCH_AGENT_KEY in that shell first)'
 }
 Write-Host ''
 Write-Host "To stop it:   Stop-ScheduledTask -TaskName '$TaskName'"

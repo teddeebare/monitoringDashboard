@@ -13,6 +13,8 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "agent"))
 import update_auth  # noqa: E402
+from envvars import env  # noqa: E402
+import software_updates  # noqa: E402
 TAG = re.compile(r"v([0-9]{1,8})\.([0-9]{1,8})\.([0-9]{1,8})")
 SHA = re.compile("[0-9a-f]{40}")
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
@@ -20,7 +22,10 @@ DEFAULT_BRANCH = "main"
 MAX_TAGS = 50   # newest releases examined for one that belongs to the branch
 MAX_UNTRUSTED = 10   # tags on the branch signed by someone else, passed over before giving up
 UNTRUSTED = "Release signature is missing or untrusted"
-TASK = "HomeLab Dashboard Agent"
+# The first name is current; the second is what installs made before the
+# project was renamed still use until install-*.sh runs again.
+SERVICES = {"server": ("wyrmwatch", "homelab-dashboard"), "agent": ("wyrmwatch-agent", "homelab-agent")}
+TASKS = ("Wyrmwatch Agent", "HomeLab Dashboard Agent")
 
 
 class Blocked(Exception):
@@ -40,9 +45,16 @@ def run(*args):
 
 
 def git(*args):
-    if os.name == "posix" and os.getuid() == 0 and ROOT.stat().st_uid != 0:
-        return run("sudo", "-n", "-u", "#" + str(ROOT.stat().st_uid), "--", "git", *args)
-    return run("git", *args)
+    try:
+        if os.name == "posix" and os.getuid() == 0 and ROOT.stat().st_uid != 0:
+            return run("sudo", "-n", "-u", "#" + str(ROOT.stat().st_uid), "--", "git", *args)
+        return run("git", *args)
+    except subprocess.CalledProcessError as exc:
+        if "dubious ownership" in (exc.stderr or "").lower():
+            raise Blocked("Git rejected checkout ownership. Run the agent as the checkout owner.") from None
+        if args[0] in ("ls-remote", "fetch"):
+            raise Blocked("Git origin unavailable. Check noninteractive access for the service account.") from None
+        raise
 
 
 def branch_name(value):
@@ -104,10 +116,10 @@ def release(signers, branch=DEFAULT_BRANCH):
     Only tags whose commit is in that branch's history count, so a release made on one
     branch is never offered to a checkout following another, and a branch push on its own
     publishes nothing."""
-    try:
-        git("fetch", "--no-tags", "origin", "refs/heads/" + branch)
-    except subprocess.CalledProcessError:
-        raise Blocked("Branch " + branch + " was not found on origin") from None
+    # git() reports an unreachable origin itself, so ask for the branch first.
+    if not git("ls-remote", "--heads", "origin", "refs/heads/" + branch):
+        raise Blocked("Branch " + branch + " was not found on origin")
+    git("fetch", "--no-tags", "origin", "refs/heads/" + branch)
     tip = git("rev-parse", "FETCH_HEAD")
     refs = git("ls-remote", "--tags", "origin", "refs/tags/v*")
     named, peeled = {}, {}
@@ -164,15 +176,31 @@ def switch(branch, target):
     git("checkout", "--quiet", "--no-overwrite-ignore", "-B", branch, target, "--")
 
 
+def installed(names, probe):
+    """The first of `names` this machine has, or the current one if none."""
+    for name in names:
+        try:
+            run(*probe(name))
+            return name
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return names[0]
+
+
+def services(role):
+    roles = {"server": ["server"], "agent": ["agent"], "both": ["server", "agent"]}[role]
+    return [installed(SERVICES[r], lambda n: ("/usr/bin/systemctl", "cat", n + ".service")) for r in roles]
+
+
 def restart(role):
     if platform.system() == "Windows":
         if role != "agent":
             raise Blocked("Windows supports the scheduled agent only")
-        run("schtasks.exe", "/End", "/TN", TASK)
-        run("schtasks.exe", "/Run", "/TN", TASK)
+        task = installed(TASKS, lambda n: ("schtasks.exe", "/Query", "/TN", n))
+        run("schtasks.exe", "/End", "/TN", task)
+        run("schtasks.exe", "/Run", "/TN", task)
         return
-    for service in (["homelab-dashboard"] if role != "agent" else []) + (
-            ["homelab-agent"] if role != "server" else []):
+    for service in services(role):
         prefix = () if os.name == "posix" and os.getuid() == 0 else ("sudo", "-n")
         run(*prefix, "/usr/bin/systemctl", "restart", service + ".service")
         run("/usr/bin/systemctl", "is-active", "--quiet", service + ".service")
@@ -180,10 +208,9 @@ def restart(role):
 
 def check_permission(role):
     if platform.system() == "Linux" and os.getuid() != 0:
-        names = {"server": ["dashboard"], "both": ["dashboard", "agent"], "agent": ["agent"]}
-        for service in names[role]:
+        for service in services(role):
             try:
-                run("sudo", "-n", "-l", "/usr/bin/systemctl", "restart", "homelab-" + service + ".service")
+                run("sudo", "-n", "-l", "/usr/bin/systemctl", "restart", service + ".service")
             except (OSError, subprocess.CalledProcessError):
                 raise Blocked("Grant service restart permission before installing") from None
 
@@ -205,14 +232,20 @@ class Worker:
         ):
             raise Blocked("Unsupported service role")
         self.token = config["token"]
+        self.running_revision = config.get("revision")
         self.signers = Path(config["signers"]).resolve()
         if ROOT in self.signers.parents and self.signers != ROOT / "scripts/release_signers":
             raise Blocked("Keep trusted signers outside the checkout")
         self.http = build_opener(NoRedirect)
 
     def poll(self, **fields):
+        if fields.get("state") == "failed":
+            # A Git failure must not require another successful Git invocation to report.
+            revision = self.running_revision or software_updates.revision()
+        else:
+            revision = git("rev-parse", "HEAD")
         data = dict(name=self.name, role=self.role, platform=platform.system(),
-                    revision=git("rev-parse", "HEAD"), **fields)
+                    revision=revision, **fields)
         payload = json.dumps(data).encode()
         if self.authenticated:
             body, _ = update_auth.post(self.url + update_auth.PROGRESS, update_auth.PROGRESS,
@@ -306,7 +339,7 @@ def system_signers():
 
 
 def trusted_signers():
-    explicit = os.getenv("HOMELAB_UPDATE_SIGNERS")
+    explicit = env("UPDATE_SIGNERS")
     if explicit:
         return explicit
     default = Path.home() / ".config/wyrmwatch/allowed_signers"
@@ -321,15 +354,16 @@ def trusted_signers():
 
 def transient(command):
     """An install must outlive systemctl restarting the calling service."""
-    env = dict(os.environ)
+    environment = dict(os.environ)
     args = ["systemd-run", "--quiet", "--collect", "--pipe", "--wait"]
     if os.getuid() != 0:
         args.append("--user")
-        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    if os.getenv("HOMELAB_UPDATE_SIGNERS"):
-        args.append("--setenv=HOMELAB_UPDATE_SIGNERS")
+        environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    signers = env("UPDATE_SIGNERS")
+    if signers:
+        args.append("--setenv=WYRMWATCH_UPDATE_SIGNERS=" + signers)
     subprocess.run([*args, sys.executable, str(Path(__file__).resolve()), "--once"],
-                   input=json.dumps(command), text=True, env=env, check=True)
+                   input=json.dumps(command), text=True, env=environment, check=True)
 
 
 def once(command):

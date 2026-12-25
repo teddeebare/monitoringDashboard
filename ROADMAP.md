@@ -53,6 +53,12 @@ own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/A
 - [ ] Hide the pages you do not use (navigation is written into every page today).
 - [ ] Alert thresholds in Settings (CPU, memory, temperature, disk; built in today, see `frontend/js/config.js`
       and `backend/alerting.py`).
+- [ ] The new agent's sensors: choose which to show, ignore or alarm on. The agent sends them all; the dashboard
+      raises its own alarms, with thresholds that can start from the limits the hardware reports.
+- [ ] Tracking: choose which of a machine's readings are saved over time, up to a limit set in Settings. Every
+      other reading is shown live and never saved.
+- [ ] Agent modules: choose per machine what an agent watches, each part at its own pace, with private ones also
+      allowed on the machine itself ([plan](docs/AGENT_PLAN.md), section 4a).
 - [ ] A first-run setup: admin account, price, notifications, first services.
 - [ ] Adding a machine from the browser: show the exact agent install command.
 
@@ -61,6 +67,11 @@ own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/A
 - [ ] ZFS pool and mdadm array health, with alerts.
 - [ ] Hardware RAID controller health.
 - [ ] Server sensors through the management controller: power supplies, fans, temperatures.
+- [ ] A picture of each machine with its sensors where they physically sit, in the spirit of HPE iLO's
+      temperature view: a semi-3D sketch or your own photo, a pin per sensor, its reading in a pop-up. Needs
+      sensor ids that do not change (the new agent's do not). The iLO's Redfish answers appear to carry a
+      position for each temperature sensor (`LocationXmm`, `LocationYmm`), which could place the first pins;
+      not yet checked on a real one, and it is not something the agent's in-band IPMI reading gives.
 - [ ] A SABnzbd panel.
 - [x] Reporting from a machine that should only reach `/api/report` (an internet-facing VPS):
       `HOMELAB_REPORT_ONLY` (DEPLOYMENT_GUIDE section 4).
