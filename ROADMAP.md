@@ -1,7 +1,6 @@
-# Roadmap for this fork
+# Roadmap
 
-This fork of [Muhammad's Wyrmwatch](https://github.com/mhaziq007/monitoringDashboard) aims to make it
-configurable from the browser, so that someone else can set it up without editing files or code, and to
+The aim is to make Wyrmwatch configurable from the browser, so that someone else can set it up without editing files or code, and to
 watch the server hardware underneath.
 
 ## Done
@@ -80,5 +79,4 @@ own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/A
 
 - [ ] Files page: view and edit text files, download a folder, show running jobs after a reload.
 - [ ] Two tests fail on Windows only (a text encoding, and replacing a mapped file); `test_restore.py` needs Linux.
-- [ ] A licence file: the README says MIT, but there is no `LICENSE`. A question for Muhammad.
 - [ ] A backup of the dashboard's own database by default.

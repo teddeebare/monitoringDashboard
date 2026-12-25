@@ -11,7 +11,6 @@ The three repositories sit side by side in one folder:
 | `monitoringDashboard` | The dashboard: FastAPI and SQLite in `backend/`, plain JavaScript in `frontend/`, the Python agent in `agent/`. Work is on `dev` |
 | `wyrmwatch-agent` | The new Rust agent and its shared `wyrmwatch-core` crate. Work is on `main` |
 | `wyrmwatch-snmpagent` | The Rust SNMP poller. Work is on `main` |
-| `homelab` | The maintainer's private notes on their own git server: server names and addresses, where keys live. Not public and not needed by a contributor |
 
 ## 1. Tools
 
@@ -41,7 +40,7 @@ that the agent's TLS library needs.
 
 - **Visual Studio Build Tools** (the "Desktop development with C++" workload, several gigabytes). If it is
   installed, the default `msvc` toolchain works and nothing else is needed.
-- **MinGW and the GNU toolchain** (a few hundred megabytes), used on the laptop, which has no Visual Studio:
+- **MinGW and the GNU toolchain** (a few hundred megabytes), for a PC without Visual Studio:
 
 ```powershell
 winget install --id BrechtSanders.WinLibs.POSIX.UCRT -e --source winget
@@ -72,12 +71,12 @@ The result is `target/x86_64-unknown-linux-musl/release/wyrmwatch-agent`, one fi
 
 ## 2. Git and GitHub
 
-The repositories are public, and commits are authored as the fork's GitHub account with its no-reply address.
-In every fresh clone, set both before the first commit:
+The repositories are public, so the name and address on each commit are published. In every fresh clone, set
+both before the first commit. GitHub offers a no-reply address under Settings, Emails:
 
 ```powershell
-git config user.name teddeebare
-git config user.email 101164325+teddeebare@users.noreply.github.com
+git config user.name "your-name"
+git config user.email "0000000+your-name@users.noreply.github.com"
 ```
 
 Sign in to GitHub once per machine. It opens a browser to approve:
@@ -90,13 +89,12 @@ Clone all three into one folder:
 
 ```powershell
 mkdir ClaudeWorkspace; cd ClaudeWorkspace
-git clone https://github.com/teddeebare/monitoringDashboard
+git clone https://github.com/teddeebare/monitoringDashboard   # or your own fork
 git clone https://github.com/teddeebare/wyrmwatch-agent
 git clone https://github.com/teddeebare/wyrmwatch-snmpagent
-# maintainer only: the private notes repo `homelab` comes from the maintainer's own git server, not GitHub
 cd monitoringDashboard
-git checkout dev
-git remote add upstream https://github.com/mhaziq007/monitoringDashboard
+git checkout dev                                            # where this work happens
+git remote add upstream https://github.com/mhaziq007/monitoringDashboard   # in a fork: the original
 ```
 
 ## 3. The dashboard

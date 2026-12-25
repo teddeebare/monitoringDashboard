@@ -35,6 +35,7 @@ backend/services.local.json.*
 
 # The folders the Files page may reach, set per server (backend/files.py)
 backend/files.local.json
+CLAUDE.local.md
 
 # IP geolocation databases (scripts/update-geoip.sh); large, and licensed separately
 backend/geoip/

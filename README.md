@@ -2,8 +2,7 @@
 
 Keeps watch over a homelab fleet: telemetry, services, alerts and security in one place.
 
-> **This is a fork** of [mhaziq007/monitoringDashboard](https://github.com/mhaziq007/monitoringDashboard). Work
-> happens on the `dev` branch: what it adds and what is planned is in [ROADMAP.md](ROADMAP.md).
+> What has been added recently and what is planned is in [ROADMAP.md](ROADMAP.md).
 
 A lightweight, real-time homelab monitoring suite designed specifically for resource-constrained microservers, low-power appliances (such as PC Engines APU2, Intel NUCs, Raspberry Pis), NAS systems, and workstations.
 

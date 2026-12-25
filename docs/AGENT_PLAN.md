@@ -46,7 +46,7 @@ Honest limits: Rust does not make logic errors or slow leaks (a cache that only 
 corruption. It is slower to write than Go, and its hardware crates are fewer. The design below keeps each
 collector small and separate so one awkward driver does not hold up the rest.
 
-The agent lives in its own repository, `wyrmwatch-agent`, in the maintainer's GitHub, linked from here, so that
+The agent lives in its own repository, `wyrmwatch-agent`, on teddeebare's GitHub, linked from here, so that
 anyone can use it without the dashboard and the dashboard does not carry its build. It is licensed under
 Apache-2.0. Crate layout (a Cargo workspace), so the core
 can be reused outside this project:
@@ -348,9 +348,9 @@ Made:
 - **Our own collection code is deliberately self-contained**, although its source is open: clean, minimal code
   written to read as much detail as possible, as accurately as possible. Others extend the system by writing an
   agent against the protocol, not by plugging code into ours.
-- **Its own repository** for the agent only, in the maintainer's GitHub and linked both ways with this one.
+- **Its own repository** for the agent only, on teddeebare's GitHub and linked both ways with this one.
   The dashboard side stays in this repository; the protocol is described in the agent repository.
-- **Open to everyone.** Anyone, upstream included, may use and build on it.
+- **Open to everyone.** Anyone may use and build on it.
 - **Retention:** the defaults in section 6, set in Settings.
 - **Encrypted from the start:** HTTPS with TLS 1.3 only, to a certificate the agent is given when it joins.
 - **The dashboard chooses.** Only tracked readings are stored; the rest are shown live and never saved.
