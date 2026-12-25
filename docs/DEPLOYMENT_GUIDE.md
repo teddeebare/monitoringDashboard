@@ -324,9 +324,9 @@ There is no Settings page for it yet. An admin switches receiving on and approve
 sudo ufw allow from 192.168.1.0/24 to any port 9096 proto tcp
 ```
 
-The dashboard saves the port's certificate in `~/.config/wyrmwatch/agent-tls` of the user it runs as. A unit with
-`ProtectHome=true` and a `www-data` user, like the manual one above, cannot write there, and the port stays closed
-with the reason in `receiving.error`. Give it a folder:
+The dashboard saves the port's certificate in `~/.config/wyrmwatch/agent-tls` of the user it runs as. Where that
+user cannot write to its home, the port stays closed with the reason in `receiving.error`. That is likely with the
+manual unit above: the home of `www-data` is `/var/www`, normally owned by root. Give it a folder:
 
 ```bash
 sudo install -d -o www-data -g www-data -m 700 /var/lib/wyrmwatch/agent-tls
@@ -337,6 +337,8 @@ sudo systemctl edit wyrmwatch
 [Service]
 Environment=WYRMWATCH_AGENT_TLS=/var/lib/wyrmwatch/agent-tls
 ```
+
+Then `sudo systemctl restart wyrmwatch`.
 
 ---
 
