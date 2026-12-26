@@ -23,6 +23,10 @@ watch the server hardware underneath.
   figures, the charts, the history range, the device cards) is a tile that can be hidden, moved or resized,
   and a group chooses how wide its columns are. The Dashboard page is gone; its address leads here.
 - The menu fits any window width, and Settings uses a wide screen.
+- The new agent, first version (Settings, New agent): it joins over TLS 1.3 after you approve it; reads sensors,
+  the management controller, power, processor, memory, storage, network and expansion cards, each a module with
+  its own switch and interval; the readings you choose, found by filter and group, are saved and are held by the
+  agent while the dashboard is away. The other pages still show the classic agent's figures.
 
 ## Next: dashboard tiles
 
@@ -42,8 +46,11 @@ own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/A
 
 - [ ] Phase 0: record versions and layout of the test machines (an HPE ProLiant, a Synology NAS, a Pi, a Windows
       PC) and capture test fixtures from them. The ProLiant (read from the inside, iLO sensors in-band) and the
-      Synology come first.
-- [ ] Phase 1: the sensor model, new agent endpoints, enrolment and the Agents page in Settings.
+      Synology are done; the Pi and the Windows PC are not.
+- [x] Phase 1: the sensor model, new agent endpoints, enrolment and the agents' settings.
+- [ ] Drive health (SMART), then graphics cards (Intel, AMD, NVIDIA).
+- [ ] Events and inventory, with the first module that has some.
+- [ ] The Overview, Devices and Health pages show the new agent's readings.
 - [ ] A detailed Network page (per-interface figures, errors, latency, connections).
 
 ## Next: configurable from the browser
@@ -52,12 +59,12 @@ own repository, `wyrmwatch-agent` (Apache-2.0). Plan and open decisions: `docs/A
 - [ ] Hide the pages you do not use (navigation is written into every page today).
 - [ ] Alert thresholds in Settings (CPU, memory, temperature, disk; built in today, see `frontend/js/config.js`
       and `backend/alerting.py`).
-- [ ] The new agent's sensors: choose which to show, ignore or alarm on. The agent sends them all; the dashboard
-      raises its own alarms, with thresholds that can start from the limits the hardware reports.
-- [ ] Tracking: choose which of a machine's readings are saved over time, up to a limit set in Settings. Every
+- [ ] The new agent's sensors: choose which to show, ignore or alarm on. The dashboard raises its own alarms,
+      with thresholds that can start from the limits the hardware reports.
+- [x] Tracking: choose which of a machine's readings are saved over time, up to a limit set in Settings. Every
       other reading is shown live and never saved.
-- [ ] Agent modules: choose per machine what an agent watches, each part at its own pace, with private ones also
-      allowed on the machine itself ([plan](docs/AGENT_PLAN.md), section 4a).
+- [ ] Agent modules ([plan](docs/AGENT_PLAN.md), section 4a): a switch and interval per machine are done; private
+      modules that must also be allowed on the machine itself are not.
 - [ ] A first-run setup: admin account, price, notifications, first services.
 - [ ] Adding a machine from the browser: show the exact agent install command.
 
