@@ -1484,7 +1484,16 @@
                     <div class="field"><label for="newagent-pick">Machine</label><select id="newagent-pick"></select></div>
                     <p class="field__hint" id="newagent-count"></p>
                     <div class="na-list" id="newagent-chosen"></div>
+
+                    <h3 class="set__subtitle">Modules</h3>
+                    <p class="field__hint">What this machine reads, and how often its saved readings are taken. While this page is open it reads everything that is on, every 10 seconds.</p>
+                    <div class="na-list" id="newagent-modules"></div>
+
+                    <h3 class="set__subtitle">Choose readings</h3>
+                    <div class="na-chips" id="newagent-module-chips" role="group" aria-label="Show one module"></div>
+                    <div class="na-chips" id="newagent-kind-chips" role="group" aria-label="Show one type of reading"></div>
                     <div class="field"><label for="newagent-search">Find a reading</label><input type="search" id="newagent-search" placeholder="inlet, power, memory…" autocomplete="off"></div>
+                    <label class="check"><input type="checkbox" id="newagent-saved-only"><span>Only those saved</span></label>
                     <div class="na-matches" id="newagent-matches"></div>
                 </div>
 

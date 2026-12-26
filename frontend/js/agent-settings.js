@@ -4,20 +4,21 @@
 
    Everything an agent sends (names, labels, readings) is shown through esc(). */
 
-import { api, getJson } from './api.js';
+import { getJson } from './api.js';
 import { toast } from './toast.js';
-import { esc, ago, bytes, speed } from './format.js';
+import { esc, ago } from './format.js';
 import { copy } from './clipboard.js';
 import { send, statusLine } from './settings-form.js';
+import {
+    format, pollPicker, reading, reads, redrawChoices, setChosen, showMachine, startPicker,
+} from './agent-picker.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 5000;
 const QUIET_SECONDS = 60;
-const MATCHES = 30;
 
 let overview = null;
 let picked = '';        // the agent whose readings are being chosen
-let catalogue = [];     // its readings, with their latest values
 let saved = [];         // those chosen for it, with what is saved
 const drawn = new Map();
 
@@ -34,17 +35,6 @@ function heard(seen) {
     if (!seen) return 'not heard yet';
     const age = Date.now() / 1000 - seen;
     return age < QUIET_SECONDS ? 'reporting' : `last heard ${ago(age)}`;
-}
-
-function format(value, unit) {
-    if (value === null || value === undefined) return 'no reading';
-    if (typeof value !== 'number') return value === '' ? 'empty' : String(value);
-    if (unit === 'B') return bytes(value);
-    if (unit === 'B/s') return speed(value);
-    const text = value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-    if (unit === 'C') return `${text} °C`;
-    if (unit === '%') return `${text}%`;
-    return unit ? `${text} ${unit}` : text;
 }
 
 // --- Receiving --------------------------------------------------------------------
@@ -128,10 +118,10 @@ function drawLists() {
     $('newagent-nopicker').hidden = !!usable.length;
     if (!usable.some((m) => m.agent_id === picked)) {
         picked = usable.length ? usable[0].agent_id : '';
-        catalogue = [];
         saved = [];
     }
     $('newagent-pick').value = picked;
+    showMachine(picked);
 }
 
 // --- Choosing and seeing readings -------------------------------------------------
@@ -158,14 +148,14 @@ function spark(points) {
 
 function savedRow(entry) {
     const last = entry.recent[entry.recent.length - 1];
-    const live = catalogue.find((s) => s.id === entry.id)?.reading;
-    const value = (last || live || [])[1];
+    const value = (last || reading(entry.id) || [])[1];
     const drawnPoints = series(entry);
     const rate = entry.value_type === 'counter' && drawnPoints.length
         ? ` (up ${format(drawnPoints[drawnPoints.length - 1][1], entry.unit)} a second)` : '';
-    const kept = entry.count
+    const kept = (entry.count
         ? `${entry.count.toLocaleString()} saved since ${new Date(entry.first).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-        : 'nothing saved yet';
+        : 'nothing saved yet')
+        + (reads(entry.id) === false ? ' · the machine is not reading this now' : '');
     return `
         <article class="na-row">
             <div class="na-row__main">
@@ -186,42 +176,7 @@ function drawSaved() {
             ? ' Nothing is saved until this machine’s data source is the new agent.' : '')
         + (saved.length > limit ? ` Only the first ${limit} are saved.` : '');
     draw('newagent-chosen', saved.map(savedRow).join(''));
-}
-
-function drawMatches() {
-    const terms = $('newagent-search').value.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!catalogue.length) {
-        draw('newagent-matches', '<p class="field__hint">Waiting to hear this agent’s list of readings.</p>');
-        return;
-    }
-    if (!terms.length) {
-        draw('newagent-matches', `<p class="field__hint">Type to search ${catalogue.length.toLocaleString()} readings.</p>`);
-        return;
-    }
-    const found = catalogue.filter((s) => {
-        const text = `${s.label} ${s.device} ${s.source} ${s.id}`.toLowerCase();
-        return terms.every((term) => text.includes(term));
-    });
-    const chosen = new Set(saved.map((s) => s.id));
-    const full = saved.length >= overview.storage.limit;
-    const rows = found.slice(0, MATCHES).map((s) => `
-        <label class="check na-match">
-            <input type="checkbox" data-sensor="${esc(s.id)}"${chosen.has(s.id) ? ' checked' : full ? ' disabled' : ''}>
-            <span class="na-row__main">${esc(s.label || s.id)}<span class="na-row__meta">${esc(s.device)} · ${esc(s.source)}</span></span>
-            <span class="na-value">${esc(format(s.reading?.[1], s.unit))}</span>
-        </label>`).join('');
-    const more = found.length > MATCHES
-        ? `<p class="field__hint">${found.length - MATCHES} more: type more to narrow them down.</p>` : '';
-    draw('newagent-matches', rows + more || '<p class="field__hint">Nothing matches.</p>');
-}
-
-async function loadCatalogue() {
-    if (!picked) return;
-    const agent = picked;
-    const response = await api(`/api/agents-v2/${agent}/readings`);
-    if (agent !== picked) return;   // another machine was chosen meanwhile
-    catalogue = response.ok ? (await response.json()).sensors : [];
-    drawMatches();
+    setChosen(saved.map((s) => s.id), limit);
 }
 
 async function loadSaved() {
@@ -239,11 +194,7 @@ async function show(next) {
     drawReceiving();
     drawLists();
     statusLine($('newagent-keep-status'), overview.storage.error ? `Saving failed: ${overview.storage.error}` : '');
-    if (picked) {
-        await loadSaved();
-        if (!catalogue.length) await loadCatalogue();
-        else drawMatches();
-    }
+    if (picked) await loadSaved();
 }
 
 async function refresh() {
@@ -256,8 +207,7 @@ async function choose(ids) {
         status('');
     } catch (err) {
         toast(err.message, { tone: 'crit' });
-        drawn.delete('newagent-matches');   // put the tick boxes back as they were
-        drawMatches();
+        redrawChoices();
     }
 }
 
@@ -316,17 +266,13 @@ function wire() {
     });
     $('newagent-pick').addEventListener('change', async () => {
         picked = $('newagent-pick').value;
-        catalogue = [];
         saved = [];
+        showMachine(picked);
         await show(overview);
     });
-    $('newagent-search').addEventListener('input', drawMatches);
-    $('newagent-search').addEventListener('focus', () => loadCatalogue().catch(() => {}));
-    $('newagent-matches').addEventListener('change', (event) => {
-        const box = event.target.closest('[data-sensor]');
-        if (!box) return;
-        const ids = saved.map((s) => s.id).filter((id) => id !== box.dataset.sensor);
-        choose(box.checked ? [...ids, box.dataset.sensor] : ids);
+    startPicker((sensor, on) => {
+        const ids = saved.map((s) => s.id).filter((id) => id !== sensor);
+        choose(on ? [...ids, sensor] : ids);
     });
     $('newagent-chosen').addEventListener('click', (event) => {
         const target = event.target.closest('[data-remove]');
@@ -368,6 +314,8 @@ export async function startAgentSettings() {
         return;
     }
     setInterval(() => {
-        if (!document.hidden && overview.receiving.enabled) refresh().catch(() => {});
+        if (document.hidden || !overview.receiving.enabled) return;
+        refresh().catch(() => {});
+        pollPicker().catch(() => {});
     }, REFRESH_MS);
 }

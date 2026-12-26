@@ -209,11 +209,48 @@ async def forget(agent_id: str, request: Request, current_user: str = Depends(ma
     return await _change(action, "agent_forgotten", agent_id, request, current_user)
 
 
-@router.get("/api/agents-v2/{agent_id}/readings")
-async def readings(agent_id: str, current_user: str = Depends(main.require_admin)):
-    """Every sensor the agent listed, with its latest reading, from memory."""
+def _heard(agent_id: str) -> dict:
+    """What is in memory from an agent. Asking for it says someone is looking."""
+    agent_receive.watch(agent_id)
     held = agent_receive.live.get(agent_id)
     if held is None:
         raise HTTPException(status_code=404, detail="Nothing received from this agent since the dashboard started")
-    return {"seen": held["seen"], "sensors": [
-        {**sensor, "reading": held["values"].get(sensor_id)} for sensor_id, sensor in held["sensors"].items()]}
+    return held
+
+
+@router.get("/api/agents-v2/{agent_id}/readings")
+async def readings(agent_id: str, current_user: str = Depends(main.require_admin)):
+    """Every sensor the agent listed, with its latest reading, and its modules."""
+    held = _heard(agent_id)
+    chosen = (await asyncio.to_thread(agent_store.module_choices, main.DB_PATH)).get(agent_id, {})
+    return {"seen": held["seen"], "listed": held["listed"],
+            "modules": [{**module, "every": chosen.get(module["name"], agent_store.USUAL_EVERY)}
+                        for module in held["modules"]],
+            "sensors": [{**sensor, "reading": held["values"].get(sensor_id)}
+                        for sensor_id, sensor in held["sensors"].items()]}
+
+
+@router.get("/api/agents-v2/{agent_id}/values")
+async def values(agent_id: str, current_user: str = Depends(main.require_admin)):
+    """The latest readings alone, to refresh a list already drawn. "listed"
+    changes when the list itself has."""
+    held = _heard(agent_id)
+    return {"seen": held["seen"], "listed": held["listed"], "values": held["values"]}
+
+
+@router.put("/api/agents-v2/{agent_id}/modules")
+async def set_modules(agent_id: str, payload: dict, request: Request,
+                      current_user: str = Depends(main.require_admin)):
+    """{"modules": {name: seconds}}: 0 switches one off. A module not named runs as usual."""
+    row = await _known(agent_id)
+    choices = payload.get("modules")
+    if not (isinstance(choices, dict) and len(choices) <= agent_receive.MAX_MODULES
+            and all(agent_receive.MODULE.fullmatch(name) and type(every) is int
+                    and every in agent_store.MODULE_EVERY for name, every in choices.items())):
+        raise HTTPException(status_code=400, detail="Not a choice of modules")
+    await asyncio.to_thread(agent_store.set_module_choices, main.DB_PATH, agent_id, choices)
+    changed = [f"{name} {f'every {every} s' if every else 'off'}"
+               for name, every in choices.items() if every != agent_store.USUAL_EVERY]
+    await main.audit_event(request, "agent_modules_changed", username=current_user, actor=current_user,
+                           detail=f"{row['name']}: {', '.join(changed) or 'all as usual'}")
+    return {"ok": True}
