@@ -20,6 +20,7 @@ import contextlib
 import datetime
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -525,6 +526,20 @@ async def post_samples(request: Request):
 
 # --- The port ---------------------------------------------------------------------
 
+class _QuietReports(logging.Filter):
+    """The agents' port shares the dashboard's request log. Their accepted
+    requests, one every few seconds each, are left out of it; refusals are not."""
+
+    def filter(self, record):
+        # uvicorn's request record: client, method, path, HTTP version, status.
+        args = record.args
+        return not (isinstance(args, tuple) and len(args) == 5
+                    and str(args[2]).startswith("/api/agent/v2/") and args[4] < 400)
+
+
+logging.getLogger("uvicorn.access").addFilter(_QuietReports())
+
+
 class _Server(uvicorn.Server):
     """A second server in the dashboard's process: the first one keeps the
     signals."""
@@ -569,8 +584,10 @@ class Listener:
             tls.load_cert_chain(cert_file, key_file)
             return tls
 
-        config = uvicorn.Config(app, ssl_context_factory=context, lifespan="off", log_level="warning",
-                                access_log=False, server_header=False, limit_concurrency=64,
+        # No logging settings here: uvicorn's are for the whole process, so they
+        # would change what the dashboard itself logs.
+        config = uvicorn.Config(app, ssl_context_factory=context, lifespan="off", log_config=None,
+                                server_header=False, limit_concurrency=64,
                                 timeout_keep_alive=5, timeout_graceful_shutdown=3)
         self.server = _Server(config)
         self.task = asyncio.create_task(self.server.serve(sockets=[listening]))

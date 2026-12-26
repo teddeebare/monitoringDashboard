@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import socket
 import ssl
 import time
@@ -374,6 +375,36 @@ def test_the_port_speaks_tls_1_3_only_and_closes_when_switched_off(dashboard):
             await asyncio.to_thread(handshake, ssl.TLSVersion.TLSv1_3)
 
     asyncio.run(run())
+
+
+def test_the_port_leaves_the_dashboards_request_log_alone(dashboard):
+    access = logging.getLogger("uvicorn.access")
+    kept, handler, before = [], logging.Handler(), access.level
+    handler.emit = lambda record: kept.append(record.getMessage())
+    access.addHandler(handler)
+    access.setLevel(logging.INFO)
+
+    def log(path, status):
+        access.info('%s - "%s %s HTTP/%s" %d', "192.168.1.10:5000", "PUT", path, "1.1", status)
+
+    async def run():
+        listener = agent_receive.Listener()
+        await listener.apply({"enabled": True, "port": free_port(), "host": "127.0.0.1"})
+        try:
+            assert handler in access.handlers and access.level == logging.INFO
+            log("/api/report", 200)
+            log("/api/agent/v2/samples", 200)
+            log("/api/agent/v2/samples", 401)
+        finally:
+            await listener.stop()
+
+    try:
+        asyncio.run(run())
+    finally:
+        access.removeHandler(handler)
+        access.setLevel(before)
+    # An agent's accepted requests are left out; a refusal and everything else stay.
+    assert len(kept) == 2 and "/api/report" in kept[0] and kept[1].endswith("401")
 
 
 def test_a_port_already_taken_leaves_the_dashboard_running(dashboard):
