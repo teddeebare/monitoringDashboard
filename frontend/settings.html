@@ -97,6 +97,7 @@
             <p class="settings-nav__group">This dashboard</p>
             <a href="#lock">Sign-in and lock</a>
             <a href="#agent-key-section">Agent key</a>
+            <a href="#new-agent">New agent</a>
             <a href="#backup">Backup</a>
         </nav>
 
@@ -1440,6 +1441,67 @@
                         <p class="field__hint">The key is shown only here and now; <b>Copy the agent key</b> above copies it again any time.</p>
                     </div>
                 </details>
+                </div>
+            </section>
+
+            <section class="set" aria-labelledby="new-agent">
+                <header class="set__head">
+                    <h2 class="set__title" id="new-agent">New agent</h2>
+                    <p class="set__sub">A trial of the new agent beside the classic one. Choose which agent each machine's data comes from, and which readings are saved. Overview, Nodes and Health still show the classic agent's data.</p>
+                </header>
+                <div class="set__body">
+                <h3 class="set__subtitle">Receiving</h3>
+                <p class="backup__status" id="newagent-listening">Loading…</p>
+                <form class="set__form" id="newagent-form" autocomplete="off">
+                    <label class="check">
+                        <input type="checkbox" id="newagent-enabled">
+                        <span>Receive from new agents, on a port of their own</span>
+                    </label>
+                    <div class="tariff-grid">
+                        <div class="field"><label for="newagent-port">Port</label><input type="number" id="newagent-port" min="1024" max="65535" step="1" required></div>
+                        <div class="field"><label for="newagent-host">Listen on address (0.0.0.0 for all)</label><input type="text" id="newagent-host" spellcheck="false" required></div>
+                    </div>
+                    <p class="settings__status" id="newagent-status" hidden></p>
+                    <div class="cs-form-actions">
+                        <button type="submit" class="btn">Save</button>
+                    </div>
+                </form>
+                <div id="newagent-join" hidden>
+                    <p class="field__hint">On the machine to be watched. Then approve it below, once the short fingerprint matches the one it prints.</p>
+                    <pre class="backup__command" id="newagent-command"></pre>
+                    <button type="button" class="link-btn link-btn--quiet" id="newagent-copy">Copy the command</button>
+                </div>
+
+                <h3 class="set__subtitle">Agents</h3>
+                <div class="na-list" id="newagent-agents"></div>
+
+                <h3 class="set__subtitle">Data source</h3>
+                <div class="na-list" id="newagent-machines"></div>
+
+                <h3 class="set__subtitle">Readings to save</h3>
+                <p class="field__hint" id="newagent-nopicker">Approve an agent to choose from its readings.</p>
+                <div id="newagent-picker" hidden>
+                    <div class="field"><label for="newagent-pick">Machine</label><select id="newagent-pick"></select></div>
+                    <p class="field__hint" id="newagent-count"></p>
+                    <div class="na-list" id="newagent-chosen"></div>
+                    <div class="field"><label for="newagent-search">Find a reading</label><input type="search" id="newagent-search" placeholder="inlet, power, memory…" autocomplete="off"></div>
+                    <div class="na-matches" id="newagent-matches"></div>
+                </div>
+
+                <h3 class="set__subtitle">How much is kept</h3>
+                <form class="set__form" id="newagent-keep-form" autocomplete="off">
+                    <div class="tariff-grid">
+                        <div class="field"><label for="newagent-limit">Readings saved per machine</label><input type="number" id="newagent-limit" min="1" max="50" step="1" required></div>
+                        <div class="field"><label for="newagent-days">Days kept</label><input type="number" id="newagent-days" min="1" max="90" step="1" required></div>
+                        <div class="field"><label for="newagent-hold">Hours a machine holds them if it cannot reach here</label><input type="number" id="newagent-hold" min="1" max="72" step="1" required></div>
+                    </div>
+                    <p class="settings__status" id="newagent-keep-status" hidden></p>
+                    <div class="cs-form-actions">
+                        <button type="submit" class="btn">Save</button>
+                    </div>
+                </form>
+                <p class="field__hint">Saved readings are in a file of their own, agents.db, and are not part of the backup.</p>
+                <button type="button" class="link-btn" id="newagent-delete">Delete this machine's saved readings</button>
                 </div>
             </section>
 

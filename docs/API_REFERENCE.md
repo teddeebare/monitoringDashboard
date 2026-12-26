@@ -268,18 +268,26 @@ The addresses are only real behind nginx when uvicorn runs with `--proxy-headers
 
 The Rust agent ([wyrmwatch-agent](https://github.com/teddeebare/wyrmwatch-agent)) does not use this API. It
 calls a second port (9096 by default) that serves HTTPS with the dashboard's own certificate and only the routes
-in that repository's `docs/PROTOCOL.md`. Open it to your agents only. These admin routes manage it:
+in that repository's `docs/PROTOCOL.md`. Open it to your agents only. **Settings → New agent** uses these admin
+routes:
 
 | Method and path | What |
 |---|---|
-| `GET /api/agents-v2` | `receiving` (`enabled`, `host`, `port`, `listening`, `error`, certificate `fingerprint`) and the `agents` |
+| `GET /api/agents-v2` | `receiving` (`enabled`, `host`, `port`, `listening`, `error`, certificate `fingerprint`), the `agents`, the `machines` (each with its data `source`) and `storage` |
 | `PUT /api/agents-v2/settings` | `{"enabled": true, "port": 9096, "host": "0.0.0.0"}`, any of them; off by default |
 | `POST /api/agents-v2/{id}/approve` | let a waiting agent report, once its `fingerprint` matches the machine's |
 | `POST /api/agents-v2/{id}/revoke` | refuse it from now on, and keep its key on record |
-| `DELETE /api/agents-v2/{id}` | forget it |
+| `DELETE /api/agents-v2/{id}` | forget it, with its chosen and saved readings |
 | `GET /api/agents-v2/{id}/readings` | every sensor it listed with its latest `reading` (`[unix ms, value]` or null) |
+| `PUT /api/agents-v2/sources` | `{"name": "box", "source": "classic" or "new"}`: which agent a machine's data comes from |
+| `PUT /api/agents-v2/{id}/tracked` | `{"sensors": [ids]}`: the readings to save, replacing the list |
+| `PUT /api/agents-v2/storage` | `{"limit": 5, "keep_days": 7, "hold_hours": 24}`: readings saved per machine (1-50), days kept (1-90), hours an agent holds them while it cannot deliver (1-72) |
+| `GET /api/agents-v2/{id}/saved` | each chosen reading with how much is saved and its last hour |
+| `DELETE /api/agents-v2/{id}/saved` | delete that machine's saved readings |
 
-Readings are held in memory and never saved. The certificate and its key are in
+A reading is saved only when its machine's source is `new` and it was chosen; the rest are held in memory. Saved
+readings are in `agents.db` beside `history.db` (`WYRMWATCH_AGENT_DB`), which the backup does not include. The
+other pages still show the classic agent's data whichever source is chosen. The certificate and its key are in
 `~/.config/wyrmwatch/agent-tls` (`WYRMWATCH_AGENT_TLS`); replacing them means every agent joins again.
 
 ## 3. Telemetry & Device Endpoints

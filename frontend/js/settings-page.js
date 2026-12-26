@@ -23,6 +23,7 @@ import { startDozzlePanel } from './dozzle-panel.js';
 import { startAgentKeyPanel } from './agent-key-panel.js';
 import { startBackupPanel } from './backup-panel.js';
 import { startLockSettings } from './lock-settings.js';
+import { startAgentSettings } from './agent-settings.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -72,6 +73,7 @@ async function start() {
     startDozzlePanel();
     startLockSettings();
     startAgentKeyPanel();
+    startAgentSettings();
     startBackupPanel();
 }
 
