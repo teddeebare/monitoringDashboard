@@ -111,7 +111,7 @@ function machineRow(machine) {
             </div>
             <div class="field">
                 <select data-machine="${esc(machine.name)}" aria-label="Data source for ${esc(machine.name)}">
-                    ${option('classic', 'Classic agent', false)}${option('new', 'New agent', !machine.agent_id)}
+                    ${option('classic', 'Classic agent', false)}${option('new', machine.agent_id ? 'New agent' : 'New agent (approve it first)', !machine.agent_id)}
                 </select>
             </div>
         </div>`;
