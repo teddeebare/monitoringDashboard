@@ -9,6 +9,9 @@ the body is read as anything, the body has a size limit and a fixed shape, and
 what passes is only ever held as data. The latest of each reading is kept in
 memory; only those an admin chose are saved (agent_store.py).
 
+An agent sends every reading only while someone is looking at them on the
+Settings page; otherwise just the saved ones.
+
 docs: wyrmwatch-agent's docs/PROTOCOL.md.
 """
 
@@ -50,6 +53,8 @@ MAX_SENSORS = 5000
 MAX_POINTS = 100             # per sensor in one request
 LIVE_SPAN_MS = 30_000        # older than a report's newest by this is not a current reading
 MAX_PENDING = 20
+MAX_MODULES = 32
+WATCH_SECONDS = 15           # someone is still looking this long after a page last asked
 PENDING_SECONDS = 24 * 3600
 BODY_SECONDS = 15            # to deliver a request's body
 ENROLS_PER_MINUTE = 10       # from one address
@@ -63,6 +68,8 @@ SENSOR_KEYS = frozenset(("id", "kind", "value_type", "unit", "label", "source", 
 
 HEX = {length: re.compile(r"[0-9a-f]{%d}" % length) for length in (32, 64, 128)}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}")
+MODULE = re.compile(r"[a-z_]{1,32}")
+MODULE_KEYS = frozenset(("name", "sources", "sensors", "cost_ms", "why_not"))
 
 
 # --- The dashboard's certificate -------------------------------------------------
@@ -180,8 +187,11 @@ def short(agent_id: str) -> str:
 
 # --- What is only in memory -------------------------------------------------------
 
-# agent id -> {"sensors": {id: sensor}, "values": {id: [ms, value]}, "seen": time}
+# agent id -> {"sensors": {id: sensor}, "values": {id: [ms, value]}, "modules": [module],
+#              "seen": time, "listed": when the catalogue arrived}
 live: dict = {}
+
+_watched: dict = {}         # agent id -> when a page last asked for its readings
 
 _nonces: dict = {}          # (agent id, nonce) -> when it may be forgotten
 _enrols: dict = {}          # address -> times of recent enrol requests
@@ -192,9 +202,19 @@ def reset():
     """For tests: forget everything held in memory."""
     global _started
     live.clear()
+    _watched.clear()
     _nonces.clear()
     _enrols.clear()
     _started = 0.0
+
+
+def watch(agent_id: str):
+    """A page has asked for this agent's readings: someone is looking."""
+    _watched[agent_id] = time.monotonic()
+
+
+def watching(agent_id: str) -> bool:
+    return agent_id in _watched and time.monotonic() - _watched[agent_id] < WATCH_SECONDS
 
 
 # --- Checking a request -----------------------------------------------------------
@@ -338,6 +358,26 @@ def catalogue(data: dict) -> tuple:
     return sensors, len(entries) - len(sensors)
 
 
+def _module(entry) -> bool:
+    return (isinstance(entry, dict) and set(entry) == MODULE_KEYS
+            and isinstance(entry["name"], str) and MODULE.fullmatch(entry["name"]) is not None
+            and isinstance(entry["sources"], list) and len(entry["sources"]) <= 16
+            and all(_text(source, 40) for source in entry["sources"])
+            and isinstance(entry["sensors"], int) and not isinstance(entry["sensors"], bool)
+            and 0 <= entry["sensors"] <= MAX_SENSORS
+            and _number(entry["cost_ms"]) and entry["cost_ms"] >= 0
+            and _text(entry["why_not"], 200, empty=True))
+
+
+def modules(data: dict) -> tuple:
+    """([module], how many were left out) from {"modules": [...]}."""
+    entries = data.get("modules")
+    if set(data) != {"modules"} or not isinstance(entries, list) or len(entries) > MAX_MODULES:
+        raise _refused(400, "Not a list of modules")
+    kept = [entry for entry in entries if _module(entry)]
+    return kept, len(entries) - len(kept)
+
+
 def _point(point) -> bool:
     return (isinstance(point, list) and len(point) == 2
             and isinstance(point[0], int) and not isinstance(point[0], bool) and 0 <= point[0] < 2 ** 53
@@ -346,9 +386,11 @@ def _point(point) -> bool:
 
 def samples(data: dict) -> tuple:
     """([(id, points)], how many series were left out) from
-    {"series": [{"id": ..., "points": [...]}]}."""
+    {"series": [{"id": ..., "points": [...]}]}. "partial": true says that not
+    every reading is in it, because nobody is looking."""
     series = data.get("series")
-    if set(data) != {"series"} or not isinstance(series, list) or len(series) > MAX_SENSORS:
+    if (not set(data) <= {"series", "partial"} or not isinstance(data.get("partial", False), bool)
+            or not isinstance(series, list) or len(series) > MAX_SENSORS):
         raise _refused(400, "Not samples")
     kept = []
     for entry in series:
@@ -428,21 +470,35 @@ async def enrol(request: Request):
 async def put_catalogue(request: Request):
     row, body = await signed_body(request, _database_path())
     sensors, left_out = catalogue(parse(body))
-    old = live.get(row["id"], {}).get("values", {})
-    live[row["id"]] = {"sensors": sensors, "seen": time.time(),
-                       "values": {k: v for k, v in old.items() if k in sensors}}
+    old = live.get(row["id"], {})
+    now = time.time()
+    live[row["id"]] = {"sensors": sensors, "seen": now, "listed": now, "modules": old.get("modules", []),
+                       "values": {k: v for k, v in old.get("values", {}).items() if k in sensors}}
+    return {"ok": True, "left_out": left_out}
+
+
+@app.put("/api/agent/v2/modules")
+async def put_modules(request: Request):
+    row, body = await signed_body(request, _database_path())
+    told, left_out = modules(parse(body))
+    if row["id"] in live:     # otherwise the next report is asked for the catalogue first
+        live[row["id"]].update(modules=told, listed=time.time())
     return {"ok": True, "left_out": left_out}
 
 
 @app.post("/api/agent/v2/samples")
 async def post_samples(request: Request):
     row, body = await signed_body(request, _database_path())
-    series, left_out = samples(parse(body))
+    data = parse(body)
+    series, left_out = samples(data)
     # Before the catalogue is asked for again: after a restart the choices are
     # still known, so nothing chosen is lost.
     db_path = _database_path()
-    reply = {"ok": True, "left_out": left_out,
+    reply = {"ok": True, "left_out": left_out, "watching": watching(row["id"]),
              "saved": await asyncio.to_thread(agent_store.keep, db_path, row, series)}
+    choices = await asyncio.to_thread(agent_store.modules_for, db_path, row["id"])
+    if choices is not None:
+        reply["modules"] = choices
     hold = await asyncio.to_thread(agent_store.to_hold, db_path, row)
     if hold is not None:
         reply["hold"] = hold
@@ -451,13 +507,19 @@ async def post_samples(request: Request):
         # A restart forgets the catalogue: ask for it again.
         return {**reply, "want_catalogue": True}
     held["seen"] = time.time()
-    # Only what this report carried: a sensor that stopped reading shows no
-    # reading, not its last one, nor one it is only now catching up on.
     newest = {sensor_id: max(points, key=lambda point: point[0])
               for sensor_id, points in series if sensor_id in held["sensors"]}
-    latest = max((point[0] for point in newest.values()), default=0)
-    held["values"] = {sensor_id: point for sensor_id, point in newest.items()
-                      if point[0] >= latest - LIVE_SPAN_MS}
+    if data.get("partial"):
+        # Nobody is looking: what is absent keeps its last value, which shows its age.
+        for sensor_id, point in newest.items():
+            if point[0] >= held["values"].get(sensor_id, point)[0]:
+                held["values"][sensor_id] = point
+    else:
+        # Only what this report carried: a sensor that stopped reading shows no
+        # reading, not its last one, nor one it is only now catching up on.
+        latest = max((point[0] for point in newest.values()), default=0)
+        held["values"] = {sensor_id: point for sensor_id, point in newest.items()
+                          if point[0] >= latest - LIVE_SPAN_MS}
     return {**reply, "want_catalogue": False}
 
 

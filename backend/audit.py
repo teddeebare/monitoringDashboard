@@ -47,6 +47,7 @@ EVENTS: Dict[str, Tuple[str, str]] = {
     "agent_forgotten": ("Forgot an agent", "info"),
     "agent_source_changed": ("Changed which agent a machine's data comes from", "info"),
     "agent_tracking_changed": ("Changed which agent readings are saved", "info"),
+    "agent_modules_changed": ("Changed which modules an agent runs", "info"),
     "agent_storage_changed": ("Changed how much agent data is kept", "info"),
     "agent_data_deleted": ("Deleted saved agent readings", "warn"),
     "backup_key_rotated": ("Rotated the backup key", "info"),

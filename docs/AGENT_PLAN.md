@@ -110,9 +110,9 @@ protocol.
 
 **Choosing** happens at two levels:
 
-1. Which modules run on a machine: a checklist on the Agents page.
+1. Which modules run on a machine, and how often: Settings → New agent.
 2. Within a module, each reading is **tracked** (stored, up to a limit per machine), **live** (shown, never
-   saved) or **ignored**.
+   saved) or **ignored** (not built). They are found there by filtering on module and type, grouped by device.
 
 A private module must also be allowed on the machine itself, by someone with root there, so a dashboard that has
 been taken over cannot switch it on.
@@ -137,7 +137,8 @@ been taken over cannot switch it on.
 | workloads | processor, memory and disk used by each service and container, from the kernel | off, private | no |
 | processes | the busiest, and any that are stuck | off, private | no |
 
-**Rhythms.** Not everything is a figure to send every few seconds.
+**Rhythms.** Not everything is a figure to send every few seconds. Built so far: an interval for each module,
+from 10 seconds to an hour, and everything while someone is looking.
 
 | Rhythm | For | Examples |
 |---|---|---|
@@ -150,7 +151,7 @@ been taken over cannot switch it on.
 A reading that is not tracked is only needed while someone is looking, so it is sent then and not otherwise. That
 is also what keeps traffic small: every reading of a large server, every 10 seconds, is about 0.7 GB a day.
 
-**Silence must not look like all is well.** The agent checks in every 30 seconds, every figure shows when it was
+**Silence must not look like all is well.** The agent checks in every 10 seconds, every figure shows when it was
 last read, a change or an event is kept until the dashboard confirms it has it, and anything serious is sent at
 once, whatever its module's rhythm.
 
@@ -170,8 +171,8 @@ cannot load that library, so the module runs `nvidia-smi` with a fixed query, on
 the second case of running a program. Intel's video engine load, which is what transcoding uses, can be read from
 the kernel's performance counters. NVIDIA support needs recordings from a machine that has one.
 
-**Order.** First the framework itself: modules declared and chosen, rhythms, events and inventory. Then drive
-health, then kernel errors, then the rest. Workloads and processes wait until a module can be allowed on the
+**Order.** The framework came first: modules declared and chosen, and their rhythms (built). Events and
+inventory are built with the first module that has some: drive health, then kernel errors, then the rest. Workloads and processes wait until a module can be allowed on the
 machine.
 
 ## 5. Sources to cover

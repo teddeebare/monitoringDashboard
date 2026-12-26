@@ -24,6 +24,10 @@ SOURCES = ("classic", "new")
 DEFAULT_STORAGE = {"limit": 5, "keep_days": 7, "hold_hours": 24}
 STORAGE_BOUNDS = {"limit": (1, 50), "keep_days": (1, 90), "hold_hours": (1, 72)}
 
+# Seconds between a module's readings while nobody is looking; 0 is off.
+MODULE_EVERY = (0, 10, 30, 60, 300, 900, 3600)
+USUAL_EVERY = 10
+
 AHEAD_SECONDS = 90      # how far ahead of this clock a reading's time may be
 PRUNE_SECONDS = 3600
 RECENT_SECONDS = 3600   # what the Settings page draws
@@ -97,6 +101,30 @@ def set_tracked(db_path: str, agent_id: str, chosen: list):
     else:
         everyone.pop(agent_id, None)
     _write(db_path, "agent_tracked", everyone)
+
+
+def module_choices(db_path: str) -> dict:
+    """{agent id: {module: seconds}} for those not left as usual."""
+    return _read(db_path, "agent_modules")
+
+
+def modules_for(db_path: str, agent_id: str):
+    """What to tell an agent, or None when it cannot be read just now (the
+    agent then carries on as it was)."""
+    try:
+        return module_choices(db_path).get(agent_id, {})
+    except (sqlite3.Error, ValueError):
+        return None
+
+
+def set_module_choices(db_path: str, agent_id: str, choices: dict):
+    everyone = module_choices(db_path)
+    kept = {name: every for name, every in choices.items() if every != USUAL_EVERY}
+    if kept:
+        everyone[agent_id] = kept
+    else:
+        everyone.pop(agent_id, None)
+    _write(db_path, "agent_modules", everyone)
 
 
 # --- The saved readings -----------------------------------------------------------
@@ -204,4 +232,5 @@ def delete_saved(db_path: str, agent_id: str) -> int:
 
 def forget(db_path: str, agent_id: str):
     set_tracked(db_path, agent_id, [])
+    set_module_choices(db_path, agent_id, {})
     delete_saved(db_path, agent_id)

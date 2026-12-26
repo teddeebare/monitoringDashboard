@@ -112,7 +112,7 @@ def test_an_agent_is_heard_only_after_an_admin_approves_it(dashboard, port):
     assert agent.catalogue().json() == {"ok": True, "left_out": 0}
     sent = agent.samples([{"id": SENSOR["id"], "points": [[1000, 1], [3000, 3], [2000, 2]]}])
     assert sent.json() == {"ok": True, "left_out": 0, "want_catalogue": False, "saved": True,
-                           "hold": {"sensors": [], "seconds": 86400}}
+                           "hold": {"sensors": [], "seconds": 86400}, "watching": False, "modules": {}}
     assert readings(dashboard, agent) == {SENSOR["id"]: [3000, 3]}
     assert len(events("agent_enrol_requested")) == 1 and len(events("agent_approved")) == 1
 
@@ -123,6 +123,58 @@ def test_a_sensor_that_stops_reading_shows_no_reading(dashboard, port):
     agent.samples([{"id": SENSOR["id"], "points": [[1000, 5]]}])
     agent.samples([])
     assert readings(dashboard, agent) == {SENSOR["id"]: None}
+
+
+MODULE = {"name": "network", "sources": ["net"], "sensors": 1, "cost_ms": 0.4, "why_not": ""}
+
+
+def test_the_agent_hears_that_someone_is_looking(dashboard, port, monkeypatch):
+    agent = approved(dashboard, port)
+    agent.catalogue()
+    assert agent.samples([]).json()["watching"] is False
+    readings(dashboard, agent)
+    assert agent.samples([]).json()["watching"] is True
+    monkeypatch.setattr(agent_receive, "WATCH_SECONDS", 0)
+    assert agent.samples([]).json()["watching"] is False
+    monkeypatch.setattr(agent_receive, "WATCH_SECONDS", 15)
+    agent_receive._watched.clear()
+    assert dashboard.get(f"/api/agents-v2/{agent.id}/values").status_code == 200
+    assert agent.samples([]).json()["watching"] is True
+
+
+def test_a_part_report_leaves_the_other_readings_as_they_were(dashboard, port):
+    agent = approved(dashboard, port)
+    other = {**SENSOR, "id": "net:eth0:tx_errors"}
+    agent.catalogue([SENSOR, other])
+    agent.samples([{"id": SENSOR["id"], "points": [[5000, 1]]}, {"id": other["id"], "points": [[5000, 2]]}])
+    part = agent.send("POST", "/api/agent/v2/samples",
+                      {"series": [{"id": SENSOR["id"], "points": [[9000, 3]]}], "partial": True})
+    assert part.status_code == 200
+    assert readings(dashboard, agent) == {SENSOR["id"]: [9000, 3], other["id"]: [5000, 2]}
+    # One caught up on late does not take the place of a newer one.
+    agent.send("POST", "/api/agent/v2/samples",
+               {"series": [{"id": SENSOR["id"], "points": [[6000, 9]]}], "partial": True})
+    assert readings(dashboard, agent)[SENSOR["id"]] == [9000, 3]
+    assert agent.send("POST", "/api/agent/v2/samples", {"series": [], "partial": "yes"}).status_code == 400
+
+
+def test_an_agent_tells_its_modules_and_is_told_what_to_run(dashboard, port):
+    agent = approved(dashboard, port)
+    agent.catalogue()
+    odd = [{**MODULE, "name": "Not A Name"}, {**MODULE, "extra": 1}, {**MODULE, "cost_ms": -1}, "network"]
+    sent = agent.send("PUT", "/api/agent/v2/modules", {"modules": [MODULE, *odd]})
+    assert sent.json() == {"ok": True, "left_out": 4}
+    listed = dashboard.get(f"/api/agents-v2/{agent.id}/readings").json()["modules"]
+    assert listed == [{**MODULE, "every": 10}]
+
+    url = f"/api/agents-v2/{agent.id}/modules"
+    assert dashboard.put(url, json={"modules": {"network": 0, "memory": 60, "power": 10}}).status_code == 200
+    assert agent.samples([]).json()["modules"] == {"network": 0, "memory": 60}
+    assert dashboard.get(f"/api/agents-v2/{agent.id}/readings").json()["modules"][0]["every"] == 0
+    for wrong in ({"network": 7}, {"network": False}, {"Net Work": 10}, [], None):
+        assert dashboard.put(url, json={"modules": wrong}).status_code == 400
+    assert port.put(url, json={"modules": {}}).status_code == 404     # not on the agents' port
+    assert len(events("agent_modules_changed")) == 1
 
 
 def test_the_signed_text_is_the_one_the_agent_signs():
