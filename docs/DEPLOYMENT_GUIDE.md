@@ -317,15 +317,16 @@ stops with "Dependencies changed" at the version that adds it. Update that once 
 sudo /opt/wyrmwatch/scripts/update.sh
 ```
 
-There is no Settings page for it yet. An admin switches receiving on and approves agents through the
-[API](API_REFERENCE.md) (section 2a). Open the port to your own network only:
+Switch receiving on under **Settings → New agent**, which also shows the command to run on each machine, approves
+it, and chooses which readings are saved ([API](API_REFERENCE.md), section 2a). Open the port to your own network
+only:
 
 ```bash
 sudo ufw allow from 192.168.1.0/24 to any port 9096 proto tcp
 ```
 
 The dashboard saves the port's certificate in `~/.config/wyrmwatch/agent-tls` of the user it runs as. Where that
-user cannot write to its home, the port stays closed with the reason in `receiving.error`. That is likely with the
+user cannot write to its home, the port stays closed and Settings says why. That is likely with the
 manual unit above: the home of `www-data` is `/var/www`, normally owned by root. Give it a folder:
 
 ```bash

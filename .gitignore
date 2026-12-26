@@ -18,6 +18,10 @@ env/
 backend/history.db
 backend/history.db.updates*
 backend/history.db-*
+# Readings saved from the new agents (backend/agent_store.py)
+backend/agents.db
+backend/agents.db-*
+
 # The database a restore replaced, and its scratch space (scripts/restore.sh)
 backend/history.db.before-restore-*
 backend/.restore-*/

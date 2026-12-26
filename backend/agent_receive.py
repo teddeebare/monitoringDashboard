@@ -6,8 +6,8 @@ request is signed with the agent's own key, which an admin approves once.
 
 Everything that arrives is treated as hostile: the signature is checked before
 the body is read as anything, the body has a size limit and a fixed shape, and
-what passes is only ever held as data. Readings are kept in memory, the latest
-of each, and are not saved.
+what passes is only ever held as data. The latest of each reading is kept in
+memory; only those an admin chose are saved (agent_store.py).
 
 docs: wyrmwatch-agent's docs/PROTOCOL.md.
 """
@@ -38,6 +38,7 @@ import uvicorn
 
 from envvars import env
 
+import agent_store
 import audit
 
 DEFAULT_SETTINGS = {"enabled": False, "port": 9096, "host": "0.0.0.0"}
@@ -47,6 +48,7 @@ MAX_BODY = 2 * 1024 * 1024   # a catalogue of a large server is a tenth of this
 MAX_ENROL_BODY = 4096
 MAX_SENSORS = 5000
 MAX_POINTS = 100             # per sensor in one request
+LIVE_SPAN_MS = 30_000        # older than a report's newest by this is not a current reading
 MAX_PENDING = 20
 PENDING_SECONDS = 24 * 3600
 BODY_SECONDS = 15            # to deliver a request's body
@@ -343,18 +345,18 @@ def _point(point) -> bool:
 
 
 def samples(data: dict) -> tuple:
-    """([(id, newest point)], how many series were left out) from
+    """([(id, points)], how many series were left out) from
     {"series": [{"id": ..., "points": [...]}]}."""
     series = data.get("series")
     if set(data) != {"series"} or not isinstance(series, list) or len(series) > MAX_SENSORS:
         raise _refused(400, "Not samples")
-    newest = []
+    kept = []
     for entry in series:
         if (isinstance(entry, dict) and set(entry) == {"id", "points"} and isinstance(entry["id"], str)
                 and isinstance(entry["points"], list) and 0 < len(entry["points"]) <= MAX_POINTS
                 and all(_point(point) for point in entry["points"])):
-            newest.append((entry["id"], max(entry["points"], key=lambda point: point[0])))
-    return newest, len(series) - len(newest)
+            kept.append((entry["id"], entry["points"]))
+    return kept, len(series) - len(kept)
 
 
 # --- The routes agents use --------------------------------------------------------
@@ -435,16 +437,28 @@ async def put_catalogue(request: Request):
 @app.post("/api/agent/v2/samples")
 async def post_samples(request: Request):
     row, body = await signed_body(request, _database_path())
-    newest, left_out = samples(parse(body))
+    series, left_out = samples(parse(body))
+    # Before the catalogue is asked for again: after a restart the choices are
+    # still known, so nothing chosen is lost.
+    db_path = _database_path()
+    reply = {"ok": True, "left_out": left_out,
+             "saved": await asyncio.to_thread(agent_store.keep, db_path, row, series)}
+    hold = await asyncio.to_thread(agent_store.to_hold, db_path, row)
+    if hold is not None:
+        reply["hold"] = hold
     held = live.get(row["id"])
     if held is None:
         # A restart forgets the catalogue: ask for it again.
-        return {"ok": True, "left_out": left_out, "want_catalogue": True}
+        return {**reply, "want_catalogue": True}
     held["seen"] = time.time()
     # Only what this report carried: a sensor that stopped reading shows no
-    # reading, not its last one.
-    held["values"] = {sensor_id: point for sensor_id, point in newest if sensor_id in held["sensors"]}
-    return {"ok": True, "left_out": left_out, "want_catalogue": False}
+    # reading, not its last one, nor one it is only now catching up on.
+    newest = {sensor_id: max(points, key=lambda point: point[0])
+              for sensor_id, points in series if sensor_id in held["sensors"]}
+    latest = max((point[0] for point in newest.values()), default=0)
+    held["values"] = {sensor_id: point for sensor_id, point in newest.items()
+                      if point[0] >= latest - LIVE_SPAN_MS}
+    return {**reply, "want_catalogue": False}
 
 
 # --- The port ---------------------------------------------------------------------
@@ -525,6 +539,10 @@ class Listener:
                 await self.apply(await asyncio.to_thread(read_settings, db_path))
             except Exception as error:  # the dashboard carries on without the port
                 self.error = str(error)
+            try:
+                await asyncio.to_thread(agent_store.prune, db_path)
+            except Exception as error:
+                agent_store.error = str(error)
             await asyncio.sleep(3)
 
 

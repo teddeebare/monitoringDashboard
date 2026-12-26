@@ -111,7 +111,8 @@ def test_an_agent_is_heard_only_after_an_admin_approves_it(dashboard, port):
     assert dashboard.post(f"/api/agents-v2/{agent.id}/approve").status_code == 200
     assert agent.catalogue().json() == {"ok": True, "left_out": 0}
     sent = agent.samples([{"id": SENSOR["id"], "points": [[1000, 1], [3000, 3], [2000, 2]]}])
-    assert sent.json() == {"ok": True, "left_out": 0, "want_catalogue": False}
+    assert sent.json() == {"ok": True, "left_out": 0, "want_catalogue": False, "saved": True,
+                           "hold": {"sensors": [], "seconds": 86400}}
     assert readings(dashboard, agent) == {SENSOR["id"]: [3000, 3]}
     assert len(events("agent_enrol_requested")) == 1 and len(events("agent_approved")) == 1
 

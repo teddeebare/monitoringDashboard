@@ -4559,3 +4559,14 @@ body.is-arranging * {
 @container load (min-width: 616px) and (max-width: 931px) {
     .overview .load-grid .trend:last-child { grid-column: 1 / -1; }
 }
+
+/* Settings: the new agent's lists. */
+.na-list { display: flex; flex-direction: column; gap: var(--s-2); margin: var(--s-2) 0; }
+.na-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.na-row__main { display: flex; flex-direction: column; flex: 1 1 180px; min-width: 0; font-size: var(--t-13); overflow-wrap: anywhere; }
+.na-row__meta { font-size: var(--t-11); font-weight: 400; color: var(--fg-subtle); }
+.na-value { font-family: var(--font-mono); font-size: var(--t-12); font-weight: 400; overflow-wrap: anywhere; }
+.na-spark { width: 120px; height: 28px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.na-matches { max-height: 320px; overflow-y: auto; }
+.na-match { padding: var(--s-1) 0; }
+.na-row .link-btn { align-self: center; }
